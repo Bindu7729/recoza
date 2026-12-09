@@ -17,7 +17,6 @@ import { fetchUserPreferences, saveUserPreferences } from '../../api'
 
 interface MyPreferencesViewProps {
   user: UserProfile
-  onBack: () => void
   onUpdateUser: (updatedUser: UserProfile) => void
 }
 
@@ -33,7 +32,6 @@ const AVAILABLE_INTERESTS = [
 
 export const MyPreferencesView: React.FC<MyPreferencesViewProps> = ({
   user,
-  onBack,
   onUpdateUser
 }) => {
   const [selectedInterests, setSelectedInterests] = useState<string[]>(
@@ -97,20 +95,14 @@ export const MyPreferencesView: React.FC<MyPreferencesViewProps> = ({
   }
 
   return (
-    <div className="min-h-screen bg-app text-ink font-sans relative overflow-x-hidden p-4 sm:p-8">
+    <div className="text-ink font-sans relative px-5 sm:px-8 py-8">
       
 
       <div className="relative z-10 max-w-4xl mx-auto space-y-6">
         
         {/* Navigation & Header */}
         <div className="flex items-center justify-between pb-4 border-b border-line">
-          <button
-            onClick={onBack}
-            className="inline-flex items-center gap-2 text-xs font-semibold text-muted hover:text-ink transition-colors cursor-pointer py-2 px-3 rounded-xl hover:bg-surface"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back to Recommender</span>
-          </button>
+          <div><h1 className="text-2xl font-semibold">Personalization</h1><p className="mt-1 text-muted">What you are interested in, and how much each signal counts when ranking.</p></div>
 
           <div className="flex items-center gap-3">
             {savedSuccess && (

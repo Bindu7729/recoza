@@ -5,7 +5,7 @@ Personalized Recommendation & Conversational API powered by GraphRAG-MAR.
 import os
 import sys
 import json
-from fastapi import FastAPI, HTTPException, Query, Body
+from fastapi import FastAPI, HTTPException, Query, Body, Depends, Header
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, EmailStr
 from typing import Optional, List, Dict, Any
@@ -13,7 +13,7 @@ from typing import Optional, List, Dict, Any
 try:
     from .engine.graph_engine import GraphEngine
     from .engine.memory import UserMemory
-    from .engine.ranking import RecommenderRanker
+    from .engine.ranking import RecommenderRanker, preference_weights
     from .engine.explainer import RecommendationExplainer
     from .engine.conversational_agent import ConversationalAgent
     from .engine.assistant import KnowledgeBase, GroqAssistant, is_project_question
@@ -23,7 +23,7 @@ try:
 except (ImportError, ValueError):
     from engine.graph_engine import GraphEngine
     from engine.memory import UserMemory
-    from engine.ranking import RecommenderRanker
+    from engine.ranking import RecommenderRanker, preference_weights
     from engine.explainer import RecommendationExplainer
     from engine.conversational_agent import ConversationalAgent
     from engine.assistant import KnowledgeBase, GroqAssistant, is_project_question
@@ -55,14 +55,81 @@ graph_engine = GraphEngine(data_dir)
 ranker = RecommenderRanker(graph_engine)
 explainer = RecommendationExplainer(graph_engine)
 agent = ConversationalAgent(graph_engine, ranker, explainer)
-auth_store = AuthStore(graph_engine)
 store = PersistentStore()
+auth_store = AuthStore(graph_engine, load_state=store.get_memory_state)
 knowledge = KnowledgeBase(os.path.join(current_dir, "knowledge"))
 assistant = GroqAssistant(config.GROQ_API_KEY, config.GROQ_MODEL, knowledge)
 print("Recoza engines & persistent storage initialized successfully!")
 print(f"Supabase auth: {'on' if config.SUPABASE_ENABLED else 'off (local accounts)'} | "
       f"Groq LLM: {'on, ' + config.GROQ_MODEL if config.GROQ_ENABLED else 'off (rule-based replies)'} | "
       f"Knowledge passages: {len(knowledge.passages)}")
+
+# ----------------- AUTH HELPERS -----------------
+# A login returns an opaque session token (storage.create_session). The browser sends it as
+# "Authorization: Bearer <token>"; the user id is taken from the token, never from the request body.
+
+def token_user_id(authorization: Optional[str] = Header(None)) -> Optional[str]:
+    if authorization and authorization.lower().startswith("bearer "):
+        return store.get_session_user_id(authorization[7:].strip())
+    return None
+
+def require_user(uid: Optional[str] = Depends(token_user_id)) -> str:
+    if not uid:
+        raise HTTPException(status_code=401, detail="Please sign in to continue.")
+    return uid
+
+def acting_user(claimed: Optional[str], uid: Optional[str]) -> str:
+    """Signed-in users act as themselves; anonymous callers (landing demo) may only use guest ids."""
+    if uid:
+        return uid
+    if claimed and store.is_registered(claimed):
+        raise HTTPException(status_code=401, detail="Please sign in to continue.")
+    return claimed or "guest"
+
+def persist_memory(user_id: str) -> None:
+    if store.is_registered(user_id):
+        store.save_memory_state(user_id, auth_store.get_or_create_memory(user_id).to_state())
+
+def sanitize_preferences(prefs: Dict[str, Any]) -> Dict[str, Any]:
+    """Whitelist and clamp settings coming from the browser."""
+    def clamp(v, lo, hi, cast=float):
+        return max(lo, min(hi, cast(v)))
+    out: Dict[str, Any] = {}
+    try:
+        if "interests" in prefs:
+            out["interests"] = [str(i)[:80] for i in prefs["interests"]][:20]
+        for key in ("relevance_weight", "familiarity_weight", "discovery_weight"):
+            if key in prefs:
+                out[key] = clamp(prefs[key], 0, 100, int)
+        if "priority_mode" in prefs:
+            out["priority_mode"] = bool(prefs["priority_mode"])
+        if "price_range" in prefs:
+            lo, hi = prefs["price_range"]
+            out["price_range"] = [clamp(lo, 0, 100000), clamp(hi, 0, 100000)]
+        if prefs.get("ai_mode") in ("llm", "rule"):
+            out["ai_mode"] = prefs["ai_mode"]
+        if prefs.get("results_count") in (3, 4, 6):
+            out["results_count"] = prefs["results_count"]
+        if "show_explanations" in prefs:
+            out["show_explanations"] = bool(prefs["show_explanations"])
+        if "memory_decay" in prefs:
+            out["memory_decay"] = round(clamp(prefs["memory_decay"], 0.5, 0.99), 2)
+        if prefs.get("card_density") in ("comfortable", "compact"):
+            out["card_density"] = prefs["card_density"]
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Invalid preference values.")
+    return out
+
+def memory_for(user_id: str) -> UserMemory:
+    """User memory with the user's own decay factor (alpha) applied."""
+    memory = auth_store.get_or_create_memory(user_id)
+    if store.is_registered(user_id):
+        memory.decay_factor = float(store.get_preferences(user_id).get("memory_decay", 0.85))
+    return memory
+
+def session_response(user: dict, message: str) -> dict:
+    auth_store.get_or_create_memory(user["user_id"])
+    return {"success": True, "message": message, "user": user, "token": store.create_session(user["user_id"])}
 
 # Pydantic schemas
 class RecommendRequest(BaseModel):
@@ -101,15 +168,15 @@ class AuthLoginRequest(BaseModel):
     password: str
 
 class PreferencesUpdateRequest(BaseModel):
-    user_id: str
+    user_id: Optional[str] = None
     preferences: Dict[str, Any]
 
 class SaveItemRequest(BaseModel):
-    user_id: str
+    user_id: Optional[str] = None
     item_id: str
 
 class SaveSessionRequest(BaseModel):
-    user_id: str
+    user_id: Optional[str] = None
     session_id: Optional[str] = None
     title: Optional[str] = None
     messages: List[Dict[str, Any]]
@@ -171,18 +238,15 @@ def get_item_detail(item_id: str):
 # ----------------- RECOMMENDATION & CHAT ENDPOINTS -----------------
 
 @app.post("/api/recommend")
-def get_recommendations(req: RecommendRequest):
-    memory = auth_store.get_or_create_memory(req.user_id)
-    
-    # Check if user has stored preferences in persistent store to bias ranking
-    user_prefs = store.get_preferences(req.user_id)
-    pref_interests = user_prefs.get("interests", [])
-    
+def get_recommendations(req: RecommendRequest, token_uid: Optional[str] = Depends(token_user_id)):
+    user_id = acting_user(req.user_id, token_uid)
+    memory = memory_for(user_id)
     recs = ranker.recommend(
         memory=memory,
         query=req.query,
         top_k=req.limit,
-        category_filter=req.category
+        category_filter=req.category,
+        **preference_weights(store.get_preferences(user_id) if store.is_registered(user_id) else None)
     )
     
     # Attach explanations
@@ -194,18 +258,19 @@ def get_recommendations(req: RecommendRequest):
         results.append(it_copy)
         
     return {
-        "user_id": req.user_id,
+        "user_id": user_id,
         "recommendations": results,
         "memory_summary": memory.to_dict(graph_engine.item_to_comm)
     }
 
 @app.post("/api/chat")
-def chat_with_assistant(req: ChatRequest):
+def chat_with_assistant(req: ChatRequest, token_uid: Optional[str] = Depends(token_user_id)):
     if not req.message or not req.message.strip():
         raise HTTPException(status_code=400, detail="Message cannot be empty")
+    user_id = acting_user(req.user_id, token_uid)
     message = req.message.strip()[:1000]
     session_id = req.session_id or "default"
-    memory = auth_store.get_or_create_memory(req.user_id)
+    memory = memory_for(user_id)
     kb_hits = knowledge.search(message, k=3)
 
     if is_project_question(message, kb_hits):
@@ -219,7 +284,8 @@ def chat_with_assistant(req: ChatRequest):
         }
         kb_hits = knowledge.ranked_all(message, k=5)
     else:
-        response = agent.process_message(message, memory, session_id=session_id)
+        prefs = store.get_preferences(user_id) if store.is_registered(user_id) else None
+        response = agent.process_message(message, memory, session_id=session_id, preferences=prefs)
         if response.get('items'):
             # Only pass a project passage along when it clearly matches, so product replies stay focused.
             kb_hits = [h for h in kb_hits if h['score'] >= 3.0][:1]
@@ -227,13 +293,20 @@ def chat_with_assistant(req: ChatRequest):
             # Nothing to recommend: give the LLM the knowledge base in case this was really a project question.
             kb_hits = knowledge.ranked_all(message, k=5)
 
-    return assistant.respond(req.user_id, session_id, message, response, kb_hits)
+    persist_memory(user_id)
+    if store.is_registered(user_id) and store.get_preferences(user_id).get("ai_mode") == "rule":
+        # User chose fast rule-based replies in Settings: skip the LLM, keep the same evidence fields.
+        response["sources"] = [h["title"] for h in kb_hits if h["score"] > 0][:3]
+        response["llm"] = {"used": False, "model": None, "mode": "rule"}
+        return response
+    return assistant.respond(user_id, session_id, message, response, kb_hits)
 
 @app.post("/api/feedback")
-def submit_feedback(req: FeedbackRequest):
+def submit_feedback(req: FeedbackRequest, token_uid: Optional[str] = Depends(token_user_id)):
     if req.item_id not in graph_engine.items_meta:
         raise HTTPException(status_code=404, detail="Item not found in catalog")
-    memory = auth_store.get_or_create_memory(req.user_id)
+    user_id = acting_user(req.user_id, token_uid)
+    memory = auth_store.get_or_create_memory(user_id)
     record = memory.add_feedback(req.item_id, req.feedback_type, reason=req.reason or "", note=req.note or "")
     
     # Enrich with item metadata for display and persistence
@@ -250,15 +323,16 @@ def submit_feedback(req: FeedbackRequest):
         "note": req.note or "",
         "timestamp": record.get("timestamp")
     }
-    store.add_user_feedback(req.user_id, persisted_record)
-    
-    # If saved, also sync with persistent saved items
-    if req.feedback_type == "save":
-        store.toggle_saved_item(req.user_id, req.item_id)
-    elif req.feedback_type == "unsave":
-        saved = store.get_saved_items(req.user_id)
-        if req.item_id in saved:
-            store.toggle_saved_item(req.user_id, req.item_id)
+    if store.is_registered(user_id):
+        store.add_user_feedback(user_id, persisted_record)
+        # If saved, also sync with persistent saved items
+        if req.feedback_type == "save":
+            store.toggle_saved_item(user_id, req.item_id)
+        elif req.feedback_type == "unsave":
+            saved = store.get_saved_items(user_id)
+            if req.item_id in saved:
+                store.toggle_saved_item(user_id, req.item_id)
+        persist_memory(user_id)
 
     return {
         "success": True,
@@ -268,7 +342,7 @@ def submit_feedback(req: FeedbackRequest):
     }
 
 @app.get("/api/user/feedback")
-def get_user_feedback(user_id: str = Query(...)):
+def get_user_feedback(user_id: str = Depends(require_user)):
     history = store.get_user_feedback(user_id)
     memory = auth_store.get_or_create_memory(user_id)
     return {
@@ -343,12 +417,14 @@ def get_evaluation_benchmarks():
     }
 
 @app.post("/api/user/interaction")
-def record_interaction(req: InteractionRequest):
+def record_interaction(req: InteractionRequest, token_uid: Optional[str] = Depends(token_user_id)):
     if req.item_id not in graph_engine.items_meta:
         raise HTTPException(status_code=404, detail="Item not found")
-    memory = auth_store.get_or_create_memory(req.user_id)
+    user_id = acting_user(req.user_id, token_uid)
+    memory = auth_store.get_or_create_memory(user_id)
     item_title = graph_engine.items_meta[req.item_id].get('title', '')
     memory.add_interaction(req.item_id, item_title)
+    persist_memory(user_id)
     return {
         "success": True,
         "history_count": len(memory.history),
@@ -377,18 +453,10 @@ def register_user(req: RegisterRequest):
                 "message": f"Account created. We sent a confirmation link to {req.email.strip()}. Confirm it, then sign in."
             }
         user = store.upsert_supabase_user(res["user"]["id"], req.email, req.name)
-        auth_store.get_or_create_memory(user["user_id"])
-        return {"success": True, "message": "Account created successfully.", "user": user, "token": res["access_token"]}
+        return session_response(user, "Account created successfully.")
     try:
         user = store.register_user(req.name, req.email, req.password)
-        # Initialize memory
-        auth_store.get_or_create_memory(user["user_id"])
-        return {
-            "success": True,
-            "message": "Account created successfully.",
-            "user": user,
-            "token": f"recoza_token_{user['user_id']}"
-        }
+        return session_response(user, "Account created successfully.")
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -402,39 +470,42 @@ def login_with_email(req: AuthLoginRequest):
         sb_user = res["user"]
         user = store.upsert_supabase_user(sb_user["id"], sb_user.get("email") or req.email,
                                           supabase_auth.display_name(sb_user, req.email))
-        auth_store.get_or_create_memory(user["user_id"])
-        return {"success": True, "message": "Login successful.", "user": user, "token": res["access_token"]}
+        return session_response(user, "Login successful.")
     user = store.authenticate_user(req.email, req.password)
     if not user:
         raise HTTPException(status_code=401, detail="Invalid email or password.")
-    # Initialize memory
-    auth_store.get_or_create_memory(user["user_id"])
-    return {
-        "success": True,
-        "message": "Login successful.",
-        "user": user,
-        "token": f"recoza_token_{user['user_id']}"
-    }
+    return session_response(user, "Login successful.")
 
 @app.get("/api/auth/me")
-def get_current_user(user_id: str = Query(...)):
+def get_current_user(user_id: str = Depends(require_user)):
     user = store.get_user(user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found.")
-    return {"user": user}
+    user["preferences"] = store.get_preferences(user_id)
+    return {
+        "user": user,
+        "account": {
+            "type": store.account_type(user_id),
+            "active_sessions": store.count_sessions(user_id),
+            "llm_available": config.GROQ_ENABLED,
+            "supabase_admin_delete": bool(config.SUPABASE_SERVICE_ROLE_KEY),
+        },
+    }
+
+@app.post("/api/auth/logout")
+def logout(authorization: Optional[str] = Header(None)):
+    if authorization and authorization.lower().startswith("bearer "):
+        store.delete_session(authorization[7:].strip())
+    return {"success": True}
 
 @app.get("/api/auth/demo-users")
 def get_demo_users():
     return {"demo_users": auth_store.list_demo_users()}
 
-@app.post("/api/auth/login")
-def login_user_legacy(req: LegacyLoginRequest):
-    return auth_store.login(req.username)
-
 # ----------------- PREFERENCES & ONBOARDING ENDPOINTS -----------------
 
 @app.get("/api/user/preferences")
-def get_user_preferences(user_id: str = Query(...)):
+def get_user_preferences(user_id: str = Depends(require_user)):
     prefs = store.get_preferences(user_id)
     memory = auth_store.get_or_create_memory(user_id)
     return {
@@ -444,19 +515,23 @@ def get_user_preferences(user_id: str = Query(...)):
     }
 
 @app.post("/api/user/preferences")
-def save_user_preferences(req: PreferencesUpdateRequest):
+def save_user_preferences(req: PreferencesUpdateRequest, user_id: str = Depends(require_user)):
     try:
-        updated_user = store.save_preferences(req.user_id, req.preferences)
-        memory = auth_store.get_or_create_memory(req.user_id)
-        
-        # Seed memory with community affinity based on interests
-        interests = req.preferences.get("interests", [])
+        clean = sanitize_preferences(req.preferences)
+        before = set(store.get_preferences(user_id).get("interests", []))
+        updated_user = store.save_preferences(user_id, clean)
+        updated_user["preferences"] = store.get_preferences(user_id)
+        memory = auth_store.get_or_create_memory(user_id)
+
+        # Seed memory with community affinity, only for interests added just now (not on every save).
+        interests = [i for i in clean.get("interests", []) if i not in before]
         if "Building & Construction Sets" in interests:
             memory.add_interaction("B00NHQF65S", "LEGO Classic Baseplate")
         if "Puzzles & Family Board Games" in interests:
             memory.add_interaction("B09M7XZ33P", "Melissa & Doug Dinosaur Jigsaw")
         if "STEM & Learning Toys" in interests:
             memory.add_interaction("B07BMH5L8B", "Dr. Fox STEM Kit")
+        persist_memory(user_id)
 
         return {
             "success": True,
@@ -471,7 +546,7 @@ def save_user_preferences(req: PreferencesUpdateRequest):
 # ----------------- SAVED ITEMS ENDPOINTS -----------------
 
 @app.get("/api/user/saved-items")
-def get_saved_items(user_id: str = Query(...)):
+def get_saved_items(user_id: str = Depends(require_user)):
     item_ids = store.get_saved_items(user_id)
     items = []
     for it in item_ids:
@@ -484,32 +559,33 @@ def get_saved_items(user_id: str = Query(...)):
     }
 
 @app.post("/api/user/saved-items/toggle")
-def toggle_save_item(req: SaveItemRequest):
-    result = store.toggle_saved_item(req.user_id, req.item_id)
+def toggle_save_item(req: SaveItemRequest, user_id: str = Depends(require_user)):
+    result = store.toggle_saved_item(user_id, req.item_id)
     # Sync with memory
-    memory = auth_store.get_or_create_memory(req.user_id)
+    memory = auth_store.get_or_create_memory(user_id)
     if result["is_saved"]:
         memory.add_feedback(req.item_id, "save")
+    persist_memory(user_id)
     return result
 
 # ----------------- CHAT SESSIONS & HISTORY ENDPOINTS -----------------
 
 @app.get("/api/chat/sessions")
-def get_chat_sessions(user_id: str = Query(...)):
+def get_chat_sessions(user_id: str = Depends(require_user)):
     sessions = store.get_chat_sessions(user_id)
     return {"user_id": user_id, "sessions": sessions}
 
 @app.get("/api/chat/sessions/{session_id}")
-def get_chat_session(session_id: str, user_id: str = Query(...)):
+def get_chat_session(session_id: str, user_id: str = Depends(require_user)):
     session = store.get_chat_session(user_id, session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Chat session not found.")
     return session
 
 @app.post("/api/chat/sessions")
-def save_chat_session(req: SaveSessionRequest):
+def save_chat_session(req: SaveSessionRequest, user_id: str = Depends(require_user)):
     session = store.save_chat_session(
-        user_id=req.user_id,
+        user_id=user_id,
         session_id=req.session_id,
         title=req.title,
         messages=req.messages
@@ -517,6 +593,102 @@ def save_chat_session(req: SaveSessionRequest):
     return {"success": True, "session": session}
 
 @app.delete("/api/chat/sessions/{session_id}")
-def delete_chat_session(session_id: str, user_id: str = Query(...)):
+def delete_chat_session(session_id: str, user_id: str = Depends(require_user)):
     success = store.delete_chat_session(user_id, session_id)
     return {"success": success}
+
+
+# ----------------- SETTINGS: PROFILE, SECURITY, DATA CONTROLS -----------------
+
+class ProfileUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    role: Optional[str] = None
+    bio: Optional[str] = None
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+class DeleteAccountRequest(BaseModel):
+    confirm: str
+
+@app.patch("/api/user/profile")
+def update_profile(req: ProfileUpdateRequest, user_id: str = Depends(require_user)):
+    fields = {}
+    if req.name is not None:
+        name = req.name.strip()
+        if not 1 <= len(name) <= 60:
+            raise HTTPException(status_code=400, detail="Name must be 1 to 60 characters.")
+        fields["name"] = name
+    if req.role is not None:
+        fields["role"] = req.role.strip()[:40]
+    if req.bio is not None:
+        fields["bio"] = req.bio.strip()[:280]
+    user = store.update_profile(user_id, fields)
+    user["preferences"] = store.get_preferences(user_id)
+    return {"success": True, "user": user}
+
+@app.post("/api/auth/change-password")
+def change_password(req: ChangePasswordRequest, user_id: str = Depends(require_user)):
+    kind = store.account_type(user_id)
+    if kind == "demo":
+        raise HTTPException(status_code=403, detail="Demo profiles are shared, so their password can't be changed.")
+    if len(req.new_password) < 6:
+        raise HTTPException(status_code=400, detail="New password must be at least 6 characters.")
+    if req.new_password == req.current_password:
+        raise HTTPException(status_code=400, detail="New password must be different from the current one.")
+    email = store.get_user(user_id)["email"]
+    if kind == "supabase":
+        try:
+            supabase_auth.change_password(email, req.current_password, req.new_password)
+        except supabase_auth.SupabaseAuthError as e:
+            msg = "Current password is incorrect." if e.status == 401 else str(e)
+            raise HTTPException(status_code=400 if e.status == 401 else e.status, detail=msg)
+    else:
+        if not store.authenticate_user(email, req.current_password):
+            raise HTTPException(status_code=400, detail="Current password is incorrect.")
+        store.set_local_password(user_id, req.new_password)
+    return {"success": True, "message": "Password updated."}
+
+@app.post("/api/auth/logout-all")
+def logout_everywhere(user_id: str = Depends(require_user)):
+    return {"success": True, "signed_out": store.delete_user_sessions(user_id)}
+
+@app.get("/api/user/export")
+def export_my_data(user_id: str = Depends(require_user)):
+    return store.export_user(user_id)
+
+@app.delete("/api/chat/sessions")
+def clear_chat_history(user_id: str = Depends(require_user)):
+    return {"success": True, "deleted": store.clear_chat_sessions(user_id)}
+
+@app.delete("/api/user/saved-items")
+def clear_saved_items(user_id: str = Depends(require_user)):
+    memory = auth_store.get_or_create_memory(user_id)
+    memory.saved_items.clear()
+    persist_memory(user_id)
+    return {"success": True, "deleted": store.clear_saved_items(user_id)}
+
+@app.post("/api/user/memory/reset")
+def reset_memory(user_id: str = Depends(require_user)):
+    """Forget learned history, likes, dislikes and feedback. Profile, settings, saved items and chats stay."""
+    store.clear_feedback(user_id)
+    auth_store.sessions[user_id] = UserMemory(user_id)
+    return {"success": True}
+
+@app.delete("/api/user/account")
+def delete_account(req: DeleteAccountRequest, user_id: str = Depends(require_user)):
+    if req.confirm != "DELETE":
+        raise HTTPException(status_code=400, detail='Type DELETE to confirm.')
+    kind = store.account_type(user_id)
+    if kind == "demo":
+        raise HTTPException(status_code=403, detail="Demo profiles can't be deleted.")
+    supabase_removed = False
+    if kind == "supabase":
+        try:
+            supabase_removed = supabase_auth.admin_delete_user(user_id[len("sb_"):])
+        except supabase_auth.SupabaseAuthError as e:
+            raise HTTPException(status_code=502, detail=f"Could not delete the Supabase login: {e}")
+    store.delete_user(user_id)
+    auth_store.sessions.pop(user_id, None)
+    return {"success": True, "supabase_login_removed": supabase_removed}

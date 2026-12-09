@@ -29,18 +29,24 @@ import {
 
 interface SavedItemsViewProps {
   user: UserProfile
-  onBack: () => void
+  tab: 'saved' | 'history' | 'feedback'
+  onTabChange: (tab: 'saved' | 'history' | 'feedback') => void
   onResumeChat: (sessionId: string) => void
+  onStartChat: () => void
   onOpenItemDetail: (item: Item) => void
 }
 
 export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
   user,
-  onBack,
+  tab,
+  onTabChange,
   onResumeChat,
+  onStartChat,
   onOpenItemDetail
 }) => {
-  const [activeTab, setActiveTab] = useState<'saved' | 'history' | 'feedback'>('saved')
+  // The URL decides the tab (/app/saved, /app/history, /app/feedback).
+  const activeTab = tab
+  const setActiveTab = onTabChange
   const [savedItems, setSavedItems] = useState<Item[]>([])
   const [chatSessions, setChatSessions] = useState<ChatSessionSummary[]>([])
   const [feedbackHistory, setFeedbackHistory] = useState<FeedbackRecord[]>([])
@@ -102,20 +108,13 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
   )
 
   return (
-    <div className="min-h-screen bg-app text-ink font-sans relative overflow-x-hidden p-4 sm:p-8">
+    <div className="text-ink font-sans relative px-5 sm:px-8 py-8">
       
 
       <div className="relative z-10 max-w-5xl mx-auto space-y-6">
         
         {/* Navigation & Tab Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-line">
-          <button
-            onClick={onBack}
-            className="inline-flex items-center gap-2 text-xs font-semibold text-muted hover:text-ink transition-colors cursor-pointer py-2 px-3 rounded-xl hover:bg-surface w-fit"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back to Recommender</span>
-          </button>
 
           {/* Tab Switcher */}
           <div className="flex p-1 rounded-2xl bg-surface border border-line w-fit">
@@ -204,7 +203,7 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
                   When you discover interesting products in chat recommendations, click the bookmark icon to save them here for easy reference.
                 </p>
                 <button
-                  onClick={onBack}
+                  onClick={onStartChat}
                   className="aurora-btn-glow px-5 py-2.5 rounded-full text-xs font-bold text-ink transition-all hover:scale-105 cursor-pointer"
                 >
                   Start Discovering Items
@@ -309,7 +308,7 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
                   Your chat conversations are automatically saved so you can revisit recommendations anytime.
                 </p>
                 <button
-                  onClick={onBack}
+                  onClick={onStartChat}
                   className="aurora-btn-glow px-5 py-2.5 rounded-full text-xs font-bold text-ink transition-all hover:scale-105 cursor-pointer"
                 >
                   Start a New Chat
@@ -394,7 +393,7 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
                   Like or dislike recommendations in chat to train your dynamic preference memory and inspect your logged feedback here.
                 </p>
                 <button
-                  onClick={onBack}
+                  onClick={onStartChat}
                   className="aurora-btn-glow px-5 py-2.5 rounded-full text-xs font-bold text-ink transition-all hover:scale-105 cursor-pointer"
                 >
                   Start Exploring & Providing Feedback

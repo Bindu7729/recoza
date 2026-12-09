@@ -29,12 +29,15 @@ _FRIENDLY = {
 }
 
 
-def _post(path: str, body: dict) -> dict:
+def _post(path: str, body: dict, method: str = "POST", bearer: str = None, api_key: str = None) -> dict:
+    headers = {"apikey": api_key or config.SUPABASE_KEY, "Content-Type": "application/json"}
+    if bearer:
+        headers["Authorization"] = f"Bearer {bearer}"
     req = urllib.request.Request(
         f"{config.SUPABASE_URL}/auth/v1/{path}",
-        data=json.dumps(body).encode("utf-8"),
-        headers={"apikey": config.SUPABASE_KEY, "Content-Type": "application/json"},
-        method="POST",
+        data=json.dumps(body).encode("utf-8") if body is not None else None,
+        headers=headers,
+        method=method,
     )
     try:
         with urllib.request.urlopen(req, timeout=15) as res:
@@ -65,6 +68,21 @@ def sign_in(email: str, password: str) -> dict:
     if not data.get("access_token") or not data.get("user"):
         raise SupabaseAuthError("Sign-in failed. Please try again.")
     return {"user": data["user"], "access_token": data["access_token"]}
+
+
+def change_password(email: str, current_password: str, new_password: str) -> None:
+    """Re-authenticates with the current password, then updates it (Supabase PUT /user)."""
+    token = sign_in(email, current_password)["access_token"]
+    _post("user", {"password": new_password}, method="PUT", bearer=token)
+
+
+def admin_delete_user(supabase_user_id: str) -> bool:
+    """Deletes the Supabase Auth user. Needs SUPABASE_SERVICE_ROLE_KEY; returns False when it is not configured."""
+    if not config.SUPABASE_SERVICE_ROLE_KEY:
+        return False
+    _post(f"admin/users/{supabase_user_id}", None, method="DELETE",
+          bearer=config.SUPABASE_SERVICE_ROLE_KEY, api_key=config.SUPABASE_SERVICE_ROLE_KEY)
+    return True
 
 
 def display_name(user: dict, fallback_email: str) -> str:

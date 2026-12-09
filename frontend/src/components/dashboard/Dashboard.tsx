@@ -54,13 +54,16 @@ import {
 
 interface DashboardProps {
   user: UserProfile
+  /** Chat id from the URL (/app/chat/:sessionId); undefined means a new chat. */
+  sessionId?: string
   initialPrompt?: string
   onClearInitialPrompt?: () => void
-  onLogout: () => void
-  onNavigate: (view: 'dashboard' | 'preferences' | 'saved' | 'landing') => void
-  onOpenSettings: () => void
+  onSessionCreated: (sessionId: string) => void
+  onNewChat: () => void
+  onSessionsChanged: () => void
+  onSavedChanged: () => void
   onOpenItemDetail: (item: Item) => void
-  onOpenCatalog?: () => void
+  onOpenMobileNav: () => void
 }
 
 const AVAILABLE_INTERESTS = [
@@ -82,13 +85,15 @@ const QUICK_PROMPTS = [
 
 export const Dashboard: React.FC<DashboardProps> = ({
   user,
+  sessionId,
   initialPrompt,
   onClearInitialPrompt,
-  onLogout,
-  onNavigate,
-  onOpenSettings,
+  onSessionCreated,
+  onNewChat,
+  onSessionsChanged,
+  onSavedChanged,
   onOpenItemDetail,
-  onOpenCatalog
+  onOpenMobileNav
 }) => {
   // Navigation & UI state
   const [activeTab, setActiveTab] = useState<'chat' | 'preferences' | 'saved'>('chat')
@@ -98,7 +103,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   // Chat sessions state
   const [sessions, setSessions] = useState<ChatSessionSummary[]>([])
-  const [currentSessionId, setCurrentSessionId] = useState<string>('default')
+  const [currentSessionId, setCurrentSessionId] = useState<string>(() => sessionId || `sess_${Date.now()}`)
   const [sessionTitle, setSessionTitle] = useState<string>('New Recommendation Chat')
   const [searchChatQuery, setSearchChatQuery] = useState('')
 
@@ -137,19 +142,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   // 1. Load initial sessions, saved items, and preferences
   useEffect(() => {
-    loadSessions()
     loadSavedItems()
     loadMemoryAndPreferences()
   }, [user.user_id])
 
-  const loadSessions = async () => {
-    try {
-      const list = await fetchChatSessions(user.user_id)
-      setSessions(list)
-    } catch (err) {
-      console.error('Failed to load chat sessions:', err)
-    }
-  }
 
   const loadSavedItems = async () => {
     try {
@@ -188,6 +184,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   // Start a new chat session
   const handleNewChat = () => {
     const newId = `sess_${Date.now()}`
+    loadedSessionRef.current = null
     setCurrentSessionId(newId)
     setSessionTitle('New Recommendation Chat')
     setMessages([
@@ -201,11 +198,23 @@ export const Dashboard: React.FC<DashboardProps> = ({
     setMobileSidebarOpen(false)
   }
 
+  // Follow the URL: open the chat it names, or reset when the user starts a new one.
+  // loadedSessionRef = the saved chat whose messages are on screen (null for an unsaved new chat).
+  const loadedSessionRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (sessionId && sessionId !== loadedSessionRef.current) {
+      handleSelectSession(sessionId)
+    } else if (!sessionId && messages.some(m => m.sender === 'user')) {
+      handleNewChat()
+    }
+  }, [sessionId])
+
   // Switch to existing chat session
   const handleSelectSession = async (sessId: string) => {
     try {
       setLoading(true)
       const detail = await fetchChatSession(user.user_id, sessId)
+      loadedSessionRef.current = detail.session_id
       setCurrentSessionId(detail.session_id)
       setSessionTitle(detail.title || 'Recommendation Chat')
       setMessages(detail.messages || [])
@@ -283,12 +292,19 @@ export const Dashboard: React.FC<DashboardProps> = ({
         ? (queryText.length > 28 ? queryText.slice(0, 28) + '...' : queryText)
         : sessionTitle
 
+      const savedId = currentSessionId
       saveChatSession({
         user_id: user.user_id,
-        session_id: currentSessionId,
+        session_id: savedId,
         title: finalTitle,
         messages: newHistory
-      }).then(() => loadSessions())
+      }).then(() => {
+        onSessionsChanged()
+        if (sessionId !== savedId) {
+          loadedSessionRef.current = savedId // already on screen; don't reload it when the URL updates
+          onSessionCreated(savedId)
+        }
+      }).catch(err => console.error('Failed to save chat session:', err))
 
     } catch (err) {
       setMessages(prev => [
@@ -305,9 +321,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
     }
   }
 
-  // Auto-send initial prompt if passed from landing page hero
+  // Auto-send a prompt handed over from another page (landing demo, product page).
+  const sentPromptRef = useRef<string | null>(null)
   useEffect(() => {
-    if (initialPrompt && initialPrompt.trim()) {
+    if (initialPrompt && initialPrompt.trim() && sentPromptRef.current !== initialPrompt) {
+      sentPromptRef.current = initialPrompt // StrictMode runs effects twice in dev; send once
       handleSend(initialPrompt)
       if (onClearInitialPrompt) onClearInitialPrompt()
     }
@@ -318,6 +336,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     try {
       const res = await toggleSavedItem(user.user_id, item.item_id)
       setSavedCount(res.total_saved)
+      onSavedChanged()
       setSavedItemIds(prev => {
         const next = new Set(prev)
         if (res.is_saved) {
@@ -413,209 +432,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
     )
   }
 
+  // Display settings (Settings → AI & recommendations / Appearance)
+  const compact = user.preferences?.card_density === 'compact'
+  const showExplanations = user.preferences?.show_explanations ?? true
+
   // Filtered session list
   const filteredSessions = sessions.filter(s =>
     s.title.toLowerCase().includes(searchChatQuery.toLowerCase())
   )
 
   return (
-    <div className="h-screen w-screen bg-app text-ink font-sans flex overflow-hidden relative">
+    <div className="h-full w-full bg-app text-ink font-sans flex overflow-hidden relative">
       
-
-      {/* ──────────────────────────────────────────────────────────── */}
-      {/* COLUMN 1: LEFT SIDEBAR NAVIGATION & SESSIONS HISTORY        */}
-      {/* ──────────────────────────────────────────────────────────── */}
-      <aside
-        className={`fixed inset-y-0 left-0 z-40 w-72 bg-surface border-r border-line flex flex-col justify-between transition-transform duration-300 ease-in-out md:static md:translate-x-0 ${
-          mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
-      >
-        <div className="flex flex-col h-full overflow-hidden">
-          
-          {/* Top Brand Header */}
-          <div className="p-4 flex items-center justify-between border-b border-line/70">
-            <button
-              onClick={() => onNavigate('landing')}
-              className="cursor-pointer"
-              aria-label="Back to home page"
-            >
-              <Logo />
-            </button>
-
-            <button
-              onClick={() => setMobileSidebarOpen(false)}
-              className="md:hidden p-1.5 rounded-lg text-muted hover:text-ink"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-
-          {/* New Chat Button */}
-          <div className="p-3">
-            <button
-              onClick={handleNewChat}
-              className="w-full aurora-btn-glow py-2.5 px-4 rounded-xl text-xs font-bold text-ink flex items-center justify-center gap-2 transition-all hover:scale-[1.02] active:scale-100 cursor-pointer shadow-lg shadow-e1"
-            >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>New Discovery Chat</span>
-            </button>
-          </div>
-
-          {/* Quick Search */}
-          <div className="px-3 pb-2">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchChatQuery}
-                onChange={e => setSearchChatQuery(e.target.value)}
-                placeholder="Search history..."
-                className="w-full bg-surface border border-line/70 rounded-xl pl-8 pr-3 py-1.5 text-xs text-ink placeholder-faint focus:outline-none focus:border-brand/30"
-              />
-            </div>
-          </div>
-
-          {/* Core Navigation Items */}
-          <div className="px-3 py-2 space-y-1">
-            <button
-              onClick={() => onNavigate('dashboard')}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold bg-brand-soft/70 text-brand border border-brand/30 transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <MessageSquare className="w-4 h-4 text-brand" />
-                <span>AI Recommender</span>
-              </div>
-              <span className="w-1.5 h-1.5 rounded-full bg-brand animate-pulse" />
-            </button>
-
-            {onOpenCatalog && (
-              <button
-                onClick={onOpenCatalog}
-                className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold text-muted hover:text-brand hover:bg-surface transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-2.5">
-                  <Compass className="w-4 h-4 text-brand" />
-                  <span>Catalog Explorer</span>
-                </div>
-                <span className="px-2 py-0.5 rounded-full bg-brand-soft/70 text-brand text-[11px] font-mono">
-                  2,399
-                </span>
-              </button>
-            )}
-
-            <button
-              onClick={() => onNavigate('saved')}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold text-muted hover:text-ink hover:bg-surface transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <Bookmark className="w-4 h-4 text-muted" />
-                <span>Saved Items</span>
-              </div>
-              {savedCount > 0 && (
-                <span className="px-2 py-0.5 rounded-full bg-brand-soft text-brand text-[11px] font-mono font-bold">
-                  {savedCount}
-                </span>
-              )}
-            </button>
-
-            <button
-              onClick={() => onNavigate('preferences')}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold text-muted hover:text-ink hover:bg-surface transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <Sliders className="w-4 h-4 text-muted" />
-                <span>My Preferences</span>
-              </div>
-            </button>
-
-            <button
-              onClick={onOpenSettings}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold text-muted hover:text-ink hover:bg-surface transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <Settings className="w-4 h-4 text-muted" />
-                <span>Platform Settings</span>
-              </div>
-            </button>
-          </div>
-
-          {/* Past Sessions List */}
-          <div className="flex-1 overflow-y-auto px-3 py-2 border-t border-line/70 space-y-1">
-            <span className="text-[11px] font-bold text-muted uppercase tracking-wider px-3 block mb-1.5">
-              Recent Conversations
-            </span>
-
-            {filteredSessions.length === 0 ? (
-              <p className="text-[11px] text-muted px-3 py-2">No conversations recorded.</p>
-            ) : (
-              filteredSessions.map(sess => {
-                const isSelected = sess.session_id === currentSessionId
-                return (
-                  <div
-                    key={sess.session_id}
-                    onClick={() => handleSelectSession(sess.session_id)}
-                    className={`group flex items-center justify-between px-3 py-2 rounded-xl text-xs cursor-pointer transition-all ${
-                      isSelected
-                        ? 'bg-surface-muted text-ink font-medium border border-brand/30'
-                        : 'text-muted hover:text-ink hover:bg-surface'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 overflow-hidden">
-                      <MessageSquare className="w-3.5 h-3.5 shrink-0 text-faint group-hover:text-brand" />
-                      <span className="truncate">{sess.title}</span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={e => handleDeleteSession(e, sess.session_id)}
-                      className="opacity-0 group-hover:opacity-100 p-1 text-faint hover:text-rose-700 transition-opacity"
-                      title="Delete chat"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )
-              })
-            )}
-          </div>
-
-          {/* Bottom User Profile Card */}
-          <div className="p-3 border-t border-line bg-surface">
-            <div className="flex items-center justify-between p-2 rounded-2xl bg-surface border border-line/70">
-              <div className="flex items-center gap-2.5 overflow-hidden">
-                <div className="w-8 h-8 rounded-full bg-brand text-white font-black text-xs flex items-center justify-center shrink-0 shadow-sm shadow-e1">
-                  {user.name ? user.name[0].toUpperCase() : 'U'}
-                </div>
-                <div className="truncate">
-                  <span className="text-xs font-bold text-ink block truncate">
-                    {user.name}
-                  </span>
-                  <span className="text-[11px] text-brand/80 block truncate">
-                    {user.email || user.role}
-                  </span>
-                </div>
-              </div>
-
-              <button
-                onClick={onLogout}
-                className="p-1.5 rounded-xl text-muted hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
-                title="Log Out"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-
-        </div>
-      </aside>
-
-      {/* Backdrop for mobile sidebar */}
-      {mobileSidebarOpen && (
-        <div
-          onClick={() => setMobileSidebarOpen(false)}
-          className="fixed inset-0 bg-ink/40 backdrop-blur-sm z-30 md:hidden"
-        />
-      )}
 
       {/* ──────────────────────────────────────────────────────────── */}
       {/* COLUMN 2: CENTER CHAT AREA                                  */}
@@ -626,8 +454,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
         <header className="h-14 px-4 sm:px-6 border-b border-line/70 bg-app backdrop-blur-md flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <button
-              onClick={() => setMobileSidebarOpen(true)}
+              onClick={onOpenMobileNav}
               className="md:hidden p-1.5 rounded-lg text-muted hover:text-ink"
+              aria-label="Open navigation"
             >
               <Menu className="w-5 h-5" />
             </button>
@@ -638,7 +467,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </h2>
               <div className="flex items-center gap-2 text-[11px] text-brand">
                 <span className="w-1.5 h-1.5 rounded-full bg-brand animate-pulse" />
-                <span>Knowledge Graph Active (2,399 Verified Items)</span>
+                <span>Grounded in the Recoza catalog graph</span>
               </div>
             </div>
           </div>
@@ -653,11 +482,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </button>
 
             <button
-              onClick={handleNewChat}
+              onClick={onNewChat}
               className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface hover:bg-surface-muted text-xs font-medium text-muted transition-colors cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Reset Chat</span>
+              <span>New chat</span>
             </button>
           </div>
         </header>
@@ -705,7 +534,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className={`grid gap-3 ${compact ? 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'}`}>
                         {msg.items.map(item => {
                           const isSaved = savedItemIds.has(item.item_id)
                           const userFb = feedbackGiven[item.item_id]
@@ -717,8 +546,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                               className="p-4 rounded-2xl bg-surface hover:bg-surface-muted border border-line hover:border-brand/30 transition-all shadow-md group flex flex-col justify-between"
                             >
                               <div>
-                                {/* Genuine Product Image Container */}
-                                <div className="relative w-full h-40 mb-3 rounded-xl overflow-hidden bg-surface border border-line/70 flex items-center justify-center group-hover:border-brand/30 transition-all">
+                                {/* Genuine Product Image Container (hidden in compact density) */}
+                                {!compact && <div className="relative w-full h-40 mb-3 rounded-xl overflow-hidden bg-surface border border-line/70 flex items-center justify-center group-hover:border-brand/30 transition-all">
                                   {item.image_url ? (
                                     <img
                                       src={item.image_url}
@@ -743,7 +572,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                                   <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded text-[11px] font-mono bg-ink/40 text-brand border border-brand/30 backdrop-blur-sm">
                                     ASIN: {item.item_id}
                                   </span>
-                                </div>
+                                </div>}
 
                                 {/* Community badge and score */}
                                 <div className="flex items-center justify-between gap-2 mb-2">
@@ -752,7 +581,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                                   </span>
                                   {item.ranking_meta && (
                                     <span className="text-[11px] font-mono text-brand bg-brand-soft/70 border border-brand/30 px-2 py-0.5 rounded-full font-bold">
-                                      {Math.round(item.ranking_meta.final_score * 100)}% match
+                                      score {item.ranking_meta.final_score.toFixed(2)}
                                     </span>
                                   )}
                                 </div>
@@ -764,11 +593,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
                                 {/* Store & rating */}
                                 <div className="flex items-center justify-between text-[11px] text-muted mb-2">
-                                  <span className="truncate max-w-[60%]">{item.store || 'Verified Catalog Store'}</span>
+                                  <span className="truncate max-w-[60%]">{item.store || 'Store not listed'}</span>
                                   <div className="flex items-center gap-1 text-amber-700 shrink-0">
                                     <Star className="w-3 h-3 fill-current" />
-                                    <span className="font-bold text-ink">{item.average_rating || 4.8}</span>
-                                    <span className="text-[11px] text-faint">({item.rating_number || 100})</span>
+                                    <span className="font-bold text-ink">{item.average_rating || '–'}</span>
+                                    {item.rating_number ? <span className="text-[11px] text-faint">({item.rating_number.toLocaleString()})</span> : null}
                                   </div>
                                 </div>
 
@@ -784,7 +613,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                               </div>
 
                               {/* Grounded Explanation Snippet */}
-                              {item.explanation?.primary_reason && (
+                              {showExplanations && item.explanation?.primary_reason && (
                                 <div className="mb-2 p-2.5 rounded-xl bg-brand-soft/60 border border-brand/30 text-[11px] text-brand-strong leading-snug">
                                   <div className="flex items-center gap-1 font-bold text-brand text-[11px] uppercase tracking-wider mb-1">
                                     <ShieldCheck className="w-3.5 h-3.5 text-brand" />
@@ -908,9 +737,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </div>
               <div className="aurora-card p-4 rounded-2xl border border-line text-xs text-muted flex items-center gap-2">
                 <div className="flex gap-1">
-                  <div className="w-1.5 h-1.5 rounded-full bg-brand animate-bounce" style={{ animationDelay: '0ms' }} />
-                  <div className="w-1.5 h-1.5 rounded-full bg-brand animate-bounce" style={{ animationDelay: '150ms' }} />
-                  <div className="w-1.5 h-1.5 rounded-full bg-brand animate-bounce" style={{ animationDelay: '300ms' }} />
+                  <div className="w-1.5 h-1.5 rounded-full bg-brand typing-dot" style={{ animationDelay: '0ms' }} />
+                  <div className="w-1.5 h-1.5 rounded-full bg-brand typing-dot" style={{ animationDelay: '150ms' }} />
+                  <div className="w-1.5 h-1.5 rounded-full bg-brand typing-dot" style={{ animationDelay: '300ms' }} />
                 </div>
                 <span>Traversing knowledge graph & applying personalized memory weights...</span>
               </div>

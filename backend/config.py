@@ -35,6 +35,8 @@ SUPABASE_KEY = _first(
     "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_ANON_KEY",
     "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "NEXT_PUBLIC_SUPABASE_ANON_KEY",
 )
+# Optional, server-only: lets "Delete account" also remove the Supabase Auth user.
+SUPABASE_SERVICE_ROLE_KEY = _first("SUPABASE_SERVICE_ROLE_KEY")
 GROQ_API_KEY = _first("GROQ_API_KEY")
 GROQ_MODEL = _first("GROQ_MODEL") or "openai/gpt-oss-120b"
 ALLOWED_ORIGINS = [o.strip() for o in _first("ALLOWED_ORIGINS").split(",") if o.strip()] or ["http://localhost:5173"]

@@ -13,6 +13,28 @@ except (ImportError, ValueError):
     from engine.graph_engine import GraphEngine
     from engine.memory import UserMemory
 
+def preference_weights(prefs: dict = None) -> dict:
+    """Maps the user's preference sliders (0-100) to ranker arguments.
+    Defaults (relevance 75, familiarity 60, discovery 70, no price cap) reproduce the original ranking exactly.
+      relevance   -> scales personal affinity (community + collaborative terms)
+      familiarity -> scales the rating term (favours well-reviewed, familiar picks)
+      discovery   -> MMR lambda: 0 = no diversity (1.0), 70 = 0.65, 100 = 0.5
+      price_range -> upper bound applied to USD-priced items when the chat sets no budget
+    """
+    if not prefs:
+        return {}
+    r = float(prefs.get('relevance_weight', 75))
+    f = float(prefs.get('familiarity_weight', 60))
+    d = float(prefs.get('discovery_weight', 70))
+    cap = (prefs.get('price_range') or [None, None])[1]
+    return {
+        'affinity_scale': max(0.0, r / 75.0),
+        'rating_scale': max(0.0, f / 60.0),
+        'diversity_lambda': round(1.0 - 0.5 * max(0.0, min(d, 100.0)) / 100.0, 3),
+        'price_cap_usd': float(cap) if cap else None,
+    }
+
+
 class RecommenderRanker:
     def __init__(self, engine: GraphEngine):
         self.engine = engine
@@ -34,7 +56,10 @@ class RecommenderRanker:
         domain_type: str = None,
         is_educational: bool = False,
         is_building: bool = False,
-        target_audience: str = None
+        target_audience: str = None,
+        affinity_scale: float = 1.0,
+        rating_scale: float = 1.0,
+        price_cap_usd: float = None
     ) -> list:
         weighted_history = memory.get_weighted_history()
         disliked = set(memory.disliked_items)
@@ -180,6 +205,9 @@ class RecommenderRanker:
                         continue
                 elif max_budget < 5.0: # Unrealistic budget threshold for verified catalog toys/games
                     continue
+            elif price_cap_usd is not None and item_data.get('price') is not None                     and item_data.get('price_currency') != 'INR' and item_data['price'] > price_cap_usd:
+                # Default price cap from the user's settings (USD catalog only; INR items use chat budgets).
+                continue
 
             # Exclusions check
             if exclusions_lower:
@@ -252,7 +280,7 @@ class RecommenderRanker:
             has_connection = (comm_score > 0.05 or cf_score > 0.01 or q_bonus > 0.1)
             verified_bonus = 0.05 if has_connection else -0.10
             
-            final_score = 0.35 * comm_score + 0.30 * cf_score + q_bonus + rating_bonus + verified_bonus
+            final_score = affinity_scale * (0.35 * comm_score + 0.30 * cf_score) + q_bonus + rating_scale * rating_bonus + verified_bonus
             scores[c] = final_score
             score_details[c] = {
                 'comm_score': round(comm_score, 4),

@@ -10,8 +10,10 @@ except (ImportError, ValueError):
     from engine.memory import UserMemory
 
 class AuthStore:
-    def __init__(self, graph_engine):
+    def __init__(self, graph_engine, load_state=None):
         self.graph_engine = graph_engine
+        # Optional callable user_id -> saved long-term memory dict (or None), e.g. PersistentStore.get_memory_state.
+        self.load_state = load_state
         self.users = {}       # username -> {password, name, user_id}
         self.sessions = {}    # user_id -> UserMemory
         
@@ -44,7 +46,8 @@ class AuthStore:
         if not user_id:
             user_id = "guest"
         if user_id not in self.sessions:
-            self.sessions[user_id] = UserMemory(user_id)
+            state = self.load_state(user_id) if self.load_state else None
+            self.sessions[user_id] = UserMemory.from_state(user_id, state) if state else UserMemory(user_id)
         return self.sessions[user_id]
 
     def login(self, username: str) -> dict:

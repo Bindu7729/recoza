@@ -34,6 +34,28 @@ class UserMemory:
             'last_query': ''
         })
         
+    def to_state(self) -> dict:
+        """Long-term memory only; short-term session state is deliberately not persisted."""
+        return {
+            'history': self.history[-500:],
+            'liked_items': sorted(self.liked_items),
+            'disliked_items': sorted(self.disliked_items),
+            'saved_items': sorted(self.saved_items),
+            'feedback_log': self.feedback_log[-500:],
+            'conversational_queries': self.conversational_queries[-200:],
+        }
+
+    @classmethod
+    def from_state(cls, user_id: str, state: dict, decay_factor: float = 0.85) -> 'UserMemory':
+        mem = cls(user_id, decay_factor)
+        mem.history = list(state.get('history', []))
+        mem.liked_items = set(state.get('liked_items', []))
+        mem.disliked_items = set(state.get('disliked_items', []))
+        mem.saved_items = set(state.get('saved_items', []))
+        mem.feedback_log = list(state.get('feedback_log', []))
+        mem.conversational_queries = list(state.get('conversational_queries', []))
+        return mem
+
     def get_session(self, session_id: str) -> dict:
         sess_key = session_id or "default"
         return self.session_states[sess_key]

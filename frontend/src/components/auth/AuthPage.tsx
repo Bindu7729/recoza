@@ -8,6 +8,9 @@ import { btnPrimary } from '../../landing/ui'
 interface AuthPageProps {
   onAuthSuccess: (user: UserProfile) => void
   onBackToHome: () => void
+  initialMode?: 'login' | 'register'
+  /** Lets the route keep the URL in step (/login vs /signup). */
+  onModeChange?: (mode: 'login' | 'register') => void
 }
 
 const DEMO = [
@@ -18,8 +21,8 @@ const DEMO = [
 const input =
   'w-full rounded-md border border-line bg-surface px-3.5 py-2.5 text-base sm:text-sm text-ink placeholder:text-faint focus:outline-2 focus:outline-brand focus:border-brand'
 
-export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess, onBackToHome }) => {
-  const [mode, setMode] = useState<'login' | 'register'>('login')
+export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess, onBackToHome, initialMode = 'login', onModeChange }) => {
+  const [mode, setMode] = useState<'login' | 'register'>(initialMode)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -76,7 +79,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess, onBackToHome 
     }
   }
 
-  const switchMode = (m: 'login' | 'register') => { setMode(m); setError(null); setNotice(null) }
+  const switchMode = (m: 'login' | 'register') => { setMode(m); setError(null); setNotice(null); onModeChange?.(m) }
 
   return (
     <div className="min-h-screen bg-app text-ink font-sans grid lg:grid-cols-[1fr_1.1fr]">

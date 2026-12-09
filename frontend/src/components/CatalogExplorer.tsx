@@ -4,18 +4,12 @@ import { Item } from '../types'
 import { fetchCatalog, fetchCategories } from '../api'
 
 interface CatalogExplorerProps {
-  isOpen: boolean
-  onClose: () => void
   onOpenItemDetail: (item: Item) => void
 }
 
 export const CatalogExplorer: React.FC<CatalogExplorerProps> = ({
-  isOpen,
-  onClose,
   onOpenItemDetail
 }) => {
-  if (!isOpen) return null
-
   const [items, setItems] = useState<Item[]>([])
   const [categories, setCategories] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
@@ -58,11 +52,8 @@ export const CatalogExplorer: React.FC<CatalogExplorerProps> = ({
   const totalPages = Math.ceil(total / limit)
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-ink/40 backdrop-blur-md animate-in fade-in duration-200">
-      <div 
-        onClick={e => e.stopPropagation()}
-        className="aurora-card rounded-[32px] max-w-5xl w-full h-[90vh] flex flex-col p-6 sm:p-8 shadow-e3 border border-brand/30 relative overflow-hidden"
-      >
+    <div className="mx-auto max-w-6xl px-5 sm:px-8 py-8">
+      <div className="flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-line mb-6 shrink-0">
           <div className="flex items-center gap-3">
@@ -70,17 +61,10 @@ export const CatalogExplorer: React.FC<CatalogExplorerProps> = ({
               <Compass className="w-5 h-5 text-brand" />
             </div>
             <div>
-              <h2 className="text-xl font-bold text-ink tracking-tight">Explore Knowledge Graph Catalog</h2>
-              <p className="text-xs text-muted">Explore multi-domain products across verified catalog knowledge clusters</p>
+              <h2 className="text-xl font-bold text-ink tracking-tight">Discover</h2>
+              <p className="text-xs text-muted">Browse the catalog by community, category and rating. Open any product to see its graph neighbours.</p>
             </div>
           </div>
-
-          <button
-            onClick={onClose}
-            className="p-2 rounded-full text-muted hover:text-ink hover:bg-surface-muted transition-colors cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
         </div>
 
         {/* Filter Bar */}

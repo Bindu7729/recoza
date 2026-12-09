@@ -7,10 +7,26 @@ import os
 import json
 import time
 import hashlib
+import secrets
 import uuid
 from typing import Optional, List, Dict, Any
 
 STORAGE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "user_store.json")
+
+PREFERENCE_DEFAULTS = {
+    "interests": [],
+    "relevance_weight": 75,
+    "familiarity_weight": 60,
+    "discovery_weight": 70,
+    "priority_mode": True,
+    "price_range": [0, 200],
+    # Settings page
+    "ai_mode": "llm",            # 'llm' (Groq phrasing) or 'rule' (rule-based replies only)
+    "results_count": 4,          # cards per chat reply: 3, 4 or 6
+    "show_explanations": True,   # show the "Why recommended" box on chat cards
+    "memory_decay": 0.85,        # alpha in w = alpha^delta
+    "card_density": "comfortable",  # or 'compact'
+}
 
 def hash_password(password: str, salt: str = "recoza_salt_2026") -> str:
     return hashlib.sha256(f"{salt}_{password}".encode('utf-8')).hexdigest()
@@ -175,6 +191,113 @@ class PersistentStore:
         del safe_user["password_hash"]
         return safe_user
 
+    # Login sessions: opaque random tokens; only their SHA-256 is stored on disk.
+    SESSION_TTL = 30 * 86400
+
+    @staticmethod
+    def _token_key(token: str) -> str:
+        return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+    def create_session(self, user_id: str) -> str:
+        token = secrets.token_urlsafe(32)
+        sessions = self.data.setdefault("sessions", {})
+        now = time.time()
+        # Drop expired sessions while we are here.
+        for k in [k for k, v in sessions.items() if v.get("expires", 0) < now]:
+            del sessions[k]
+        sessions[self._token_key(token)] = {"user_id": user_id, "expires": now + self.SESSION_TTL}
+        self._save()
+        return token
+
+    def get_session_user_id(self, token: str) -> Optional[str]:
+        if not token:
+            return None
+        rec = self.data.get("sessions", {}).get(self._token_key(token))
+        if not rec or rec.get("expires", 0) < time.time() or rec["user_id"] not in self.data["users"]:
+            return None
+        return rec["user_id"]
+
+    def delete_session(self, token: str) -> None:
+        if self.data.get("sessions", {}).pop(self._token_key(token), None):
+            self._save()
+
+    def is_registered(self, user_id: str) -> bool:
+        return user_id in self.data["users"]
+
+    # ---------- Settings: account, data controls ----------
+    def account_type(self, user_id: str) -> str:
+        """'demo' (seeded personas), 'supabase' (Supabase Auth) or 'local' (password stored here)."""
+        if user_id.startswith("u_demo_"):
+            return "demo"
+        return "supabase" if self.data["users"].get(user_id, {}).get("auth_provider") == "supabase" else "local"
+
+    def update_profile(self, user_id: str, fields: Dict[str, str]) -> Dict[str, Any]:
+        user = self.data["users"][user_id]
+        for key in ("name", "role", "bio"):
+            if key in fields and fields[key] is not None:
+                user[key] = fields[key]
+        self._save()
+        return self.get_user(user_id)
+
+    def set_local_password(self, user_id: str, new_password: str) -> None:
+        self.data["users"][user_id]["password_hash"] = hash_password(new_password)
+        self._save()
+
+    def count_sessions(self, user_id: str) -> int:
+        now = time.time()
+        return sum(1 for v in self.data.get("sessions", {}).values() if v["user_id"] == user_id and v.get("expires", 0) > now)
+
+    def delete_user_sessions(self, user_id: str) -> int:
+        sessions = self.data.setdefault("sessions", {})
+        keys = [k for k, v in sessions.items() if v["user_id"] == user_id]
+        for k in keys:
+            del sessions[k]
+        self._save()
+        return len(keys)
+
+    def clear_chat_sessions(self, user_id: str) -> int:
+        n = len(self.data["chat_sessions"].get(user_id, []))
+        self.data["chat_sessions"][user_id] = []
+        self._save()
+        return n
+
+    def clear_saved_items(self, user_id: str) -> int:
+        n = len(self.data["saved_items"].get(user_id, []))
+        self.data["saved_items"][user_id] = []
+        self._save()
+        return n
+
+    def clear_feedback(self, user_id: str) -> None:
+        self.data.setdefault("feedback", {})[user_id] = []
+        self.data.setdefault("memory", {}).pop(user_id, None)
+        self._save()
+
+    def export_user(self, user_id: str) -> Dict[str, Any]:
+        return {
+            "exported_at": time.time(),
+            "profile": self.get_user(user_id),
+            "saved_items": self.get_saved_items(user_id),
+            "chat_sessions": self.data["chat_sessions"].get(user_id, []),
+            "feedback": self.get_user_feedback(user_id),
+            "memory": self.get_memory_state(user_id),
+        }
+
+    def delete_user(self, user_id: str) -> None:
+        user = self.data["users"].pop(user_id, None)
+        if user:
+            self.data["email_to_id"].pop(user.get("email", "").lower(), None)
+        for key in ("saved_items", "chat_sessions", "feedback", "memory"):
+            self.data.setdefault(key, {}).pop(user_id, None)
+        self.delete_user_sessions(user_id)  # also saves
+
+    # Long-term recommendation memory (history, likes, dislikes, feedback) survives restarts.
+    def get_memory_state(self, user_id: str) -> Optional[Dict[str, Any]]:
+        return self.data.get("memory", {}).get(user_id)
+
+    def save_memory_state(self, user_id: str, state: Dict[str, Any]) -> None:
+        self.data.setdefault("memory", {})[user_id] = state
+        self._save()
+
     def has_local_password(self, email: str) -> bool:
         """True for demo personas and accounts created before Supabase was connected."""
         uid = self.data["email_to_id"].get(email.strip().lower())
@@ -233,15 +356,9 @@ class PersistentStore:
     def get_preferences(self, user_id: str) -> Dict[str, Any]:
         user = self.data["users"].get(user_id)
         if not user:
-            return {
-                "interests": [],
-                "relevance_weight": 75,
-                "familiarity_weight": 60,
-                "discovery_weight": 70,
-                "priority_mode": True,
-                "price_range": [0, 200]
-            }
-        return user.get("preferences", {})
+            return dict(PREFERENCE_DEFAULTS)
+        # Older accounts predate some settings: fill them with defaults.
+        return {**PREFERENCE_DEFAULTS, **user.get("preferences", {})}
 
     # Saved Items
     def get_saved_items(self, user_id: str) -> List[str]:

@@ -45,6 +45,18 @@ export interface UserPreferences {
   discovery_weight: number;
   priority_mode: boolean;
   price_range: [number, number];
+  ai_mode?: 'llm' | 'rule';
+  results_count?: 3 | 4 | 6;
+  show_explanations?: boolean;
+  memory_decay?: number;
+  card_density?: 'comfortable' | 'compact';
+}
+
+export interface AccountInfo {
+  type: 'demo' | 'supabase' | 'local';
+  active_sessions: number;
+  llm_available: boolean;
+  supabase_admin_delete: boolean;
 }
 
 export interface UserProfile {
@@ -52,6 +64,7 @@ export interface UserProfile {
   name: string;
   email: string;
   role: string;
+  bio?: string;
   is_first_time: boolean;
   created_at?: number;
   preferences: UserPreferences;

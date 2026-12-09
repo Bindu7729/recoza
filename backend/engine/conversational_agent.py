@@ -10,12 +10,12 @@ from typing import Optional, List, Dict, Any
 try:
     from .graph_engine import GraphEngine, COMMUNITY_NAMES
     from .memory import UserMemory
-    from .ranking import RecommenderRanker
+    from .ranking import RecommenderRanker, preference_weights
     from .explainer import RecommendationExplainer
 except (ImportError, ValueError):
     from engine.graph_engine import GraphEngine, COMMUNITY_NAMES
     from engine.memory import UserMemory
-    from engine.ranking import RecommenderRanker
+    from engine.ranking import RecommenderRanker, preference_weights
     from engine.explainer import RecommendationExplainer
 
 CATEGORY_KEYWORDS = {
@@ -177,7 +177,7 @@ class ConversationalAgent:
 
         return constraints
 
-    def process_message(self, message: str, memory: UserMemory, session_id: str = "default") -> dict:
+    def process_message(self, message: str, memory: UserMemory, session_id: str = "default", preferences: dict = None) -> dict:
         text = message.strip()
         t_low = text.lower()
         memory.add_query(text)
@@ -337,6 +337,7 @@ class ConversationalAgent:
             session['target_audience'] = constraints['target_audience']
         if constraints['requested_count']:
             session['requested_count'] = constraints['requested_count']
+            session['count_set'] = True  # an explicit "show 5" in chat beats the settings default
             
         # -------------------------------------------------------------
         # STEP 3: Candidate Retrieval & Verification
@@ -348,7 +349,8 @@ class ConversationalAgent:
         domain_type = session.get('domain_type')
         is_edu = session.get('is_educational', False)
         is_bld = session.get('is_building', False)
-        top_k = session.get('requested_count', 4)
+        top_k = (session.get('requested_count', 4) if session.get('count_set')
+                 else int((preferences or {}).get('results_count') or session.get('requested_count', 4)))
 
         # For follow-ups like "Only educational ones" or "Show five options", reuse prior substantive query if message is brief
         query_text = text
@@ -370,7 +372,8 @@ class ConversationalAgent:
             domain_type=domain_type,
             is_educational=is_edu,
             is_building=is_bld,
-            target_audience=session.get('target_audience')
+            target_audience=session.get('target_audience'),
+            **preference_weights(preferences)
         )
 
         # Verification step: ensure every item exists in catalog and deduplicate by ASIN

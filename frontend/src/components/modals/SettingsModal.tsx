@@ -20,16 +20,12 @@ import { UserProfile, EvaluationData } from '../../types'
 import { fetchEvaluationBenchmarks } from '../../api'
 
 interface SettingsModalProps {
-  isOpen: boolean
   user: UserProfile
-  onClose: () => void
   onLogout: () => void
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
-  isOpen,
   user,
-  onClose,
   onLogout
 }) => {
   const [activeTab, setActiveTab] = useState<'benchmarks' | 'system'>('benchmarks')
@@ -37,30 +33,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [loading, setLoading] = useState(false)
 
   useEffect(() => {
-    if (isOpen) {
-      setLoading(true)
-      fetchEvaluationBenchmarks()
-        .then(data => setEvalData(data))
-        .catch(console.error)
-        .finally(() => setLoading(false))
-    }
-  }, [isOpen])
-
-  if (!isOpen) return null
+    setLoading(true)
+    fetchEvaluationBenchmarks()
+      .then(data => setEvalData(data))
+      .catch(console.error)
+      .finally(() => setLoading(false))
+  }, [])
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/40 backdrop-blur-md animate-in fade-in duration-200">
-      <div
-        onClick={e => e.stopPropagation()}
-        className="aurora-card rounded-[32px] max-w-2xl w-full p-6 sm:p-8 shadow-e3 border border-brand/30 relative max-h-[92vh] overflow-y-auto"
-      >
-        {/* Close Button */}
-        <button
-          onClick={onClose}
-          className="absolute top-5 right-5 p-2 rounded-full text-muted hover:text-ink hover:bg-surface-muted transition-colors cursor-pointer"
-        >
-          <X className="w-5 h-5" />
-        </button>
+    <div className="mx-auto max-w-4xl px-5 sm:px-8 py-8">
+      <div className="relative">
 
         {/* Header */}
         <div className="flex items-center gap-3 mb-5">
@@ -69,7 +51,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
           <div>
             <h2 className="text-xl font-bold text-ink tracking-tight">
-              Recoza System & Research Benchmarks
+              Research
             </h2>
             <p className="text-xs text-muted">
               GraphRAG-MAR vs Base CG-MAR evaluation, ablation results, and system parameters.
@@ -342,22 +324,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Footer Actions */}
         <div className="pt-4 border-t border-line flex items-center justify-between mt-6">
           <button
-            onClick={() => {
-              onClose()
-              onLogout()
-            }}
+            onClick={onLogout}
             className="px-4 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100 text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>Log Out of Account</span>
           </button>
 
-          <button
-            onClick={onClose}
-            className="aurora-btn-glow px-6 py-2 rounded-full text-xs font-bold text-ink transition-transform hover:scale-105 cursor-pointer"
-          >
-            Done
-          </button>
         </div>
 
       </div>
