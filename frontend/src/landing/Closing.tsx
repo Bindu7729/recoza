@@ -3,7 +3,8 @@ import { Logo } from './Nav'
 import { Eyebrow, H2, Section, btnPrimary, btnSecondary } from './ui'
 
 const FAQ = [
-  ['Does it use a large language model?', 'Only to write the chat reply. Retrieval, verification, ranking and explanations are deterministic Python. The LLM (served by Groq) receives the verified products and passages from a project knowledge base, and is instructed to mention nothing outside them. If it is unavailable, the rule-based reply is shown instead.'],
+  ['Does it use a large language model?', 'Only to write the chat reply and, for products outside the catalog, to search the web. Retrieval, verification, ranking and explanations of catalog items are deterministic Python; the LLM (served by Groq) is told to mention nothing beyond the verified results. If it is unavailable, the rule-based reply is shown instead.'],
+  ['What if I ask for something the catalog does not have?', 'Recoza will not show unrelated items. It searches the web and lists real products with prices and a link to the source page. Those results are labelled "From the web": they are not graph-verified or personalised, and you can turn web search off in Settings.'],
   ['Where does the data come from?', 'The core is the Amazon Reviews Toys & Games dataset: 2,399 products and 9,514 interactions. A small curated set of laptops, movies, creator gear and audio products (27 items) shows that the pipeline works across domains.'],
   ['What is the community graph?', 'Products are linked when the same users interacted with both. Louvain community detection splits that graph into 14 communities (modularity Q = 0.2306), and 63,745 edges are kept at runtime.'],
   ['How is this different from CG-MAR?', 'CG-MAR proposed community-graph retrieval with specialised agents. GraphRAG-MAR adds conversational constraint extraction, short-term and long-term memory with recency decay, hard constraint checks, community-aware diversity and field-level explanations.'],

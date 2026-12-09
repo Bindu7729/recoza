@@ -13,7 +13,7 @@ Describe what you want in plain words, for example "creative building toy for a 
 
 ## Catalog and data
 Keywords: dataset, products, items, amazon, toys, prices, currency, domains, laptops, movies, size.
-The core dataset is Amazon Reviews Toys & Games: 2,399 products and 9,514 user interactions. Toy prices come from Amazon in US dollars, and many toys have no price in the source data. A small curated set of 27 extra products shows the pipeline working in other domains: 8 laptops, 8 movies, 6 photography and creator gear items, and 5 audio and lifestyle tech items, priced in Indian rupees. The full catalog therefore has 2,426 items. Recommendations only ever come from this catalog; nothing is fetched from the internet.
+The core dataset is Amazon Reviews Toys & Games: 2,399 products and 9,514 user interactions. Toy prices come from Amazon in US dollars, and many toys have no price in the source data. A small curated set of 27 extra products shows the pipeline working in other domains: 8 laptops, 8 movies, 6 photography and creator gear items, and 5 audio and lifestyle tech items, priced in Indian rupees. The full catalog therefore has 2,426 items. Graph-verified recommendations only ever come from this catalog. For products the catalog does not carry (phones, TVs, other brands), the chat can search the web instead; see "Web search for products outside the catalog".
 
 ## Pipeline overview
 Keywords: architecture, how it works, how does it work, stages, agents, steps, workflow, process, decide, choose, select.
@@ -58,6 +58,10 @@ The project builds on "CG-MAR: LLM-Based Multi-Agent Recommendation System via C
 ## Accounts and privacy
 Keywords: privacy, private, data, security, safe, login, sign in, account, password, supabase, stored, groq, shared.
 Sign-in uses Supabase Auth with email and password. Preferences, saved items, feedback and chat history are stored by the Recoza backend and linked to the Supabase user. Two demo profiles (Alex Rivera and Sarah Jenkins) are available for quick testing. Conversation constraints live only in the current session. Chat messages are sent to Groq to generate replies.
+
+## Web search for products outside the catalog
+Keywords: web, internet, online, search, phones, tv, brands, outside catalog, not in catalog, live prices, sources.
+When a request has no relevant match in the catalog (for example a phone or a TV), Recoza does not show unrelated catalog items. A relevance check first confirms that results match what was asked. If they do not, the chat searches the web using Groq's built-in browser search and returns up to five products with prices, key specs and a link to the page they came from. Only links that appeared in the actual search results are shown. Web results are clearly labelled and kept separate from catalog recommendations: they are not graph-verified, not ranked by GraphRAG-MAR and do not update preference memory. Prices come from the source pages and can change. Users can turn web search off in Settings.
 
 ## Known limitations
 Keywords: limitations, weaknesses, drawbacks, issues, problems, future work, cannot, missing.

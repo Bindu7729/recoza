@@ -4,9 +4,10 @@ Personalized Recommendation & Conversational API powered by GraphRAG-MAR.
 """
 import os
 import time
+from collections import defaultdict, deque
 import sys
 import json
-from fastapi import FastAPI, HTTPException, Query, Body, Depends, Header
+from fastapi import FastAPI, HTTPException, Query, Body, Depends, Header, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, EmailStr
@@ -18,6 +19,7 @@ try:
     from .engine.ranking import RecommenderRanker, preference_weights
     from .engine.explainer import RecommendationExplainer
     from .engine.conversational_agent import ConversationalAgent
+    from .engine import web_search
     from .engine.assistant import KnowledgeBase, GroqAssistant, is_project_question, mentions_project, OFF_TOPIC_SUGGESTIONS
     from .auth import AuthStore
     from .storage import PersistentStore
@@ -28,6 +30,7 @@ except (ImportError, ValueError):
     from engine.ranking import RecommenderRanker, preference_weights
     from engine.explainer import RecommendationExplainer
     from engine.conversational_agent import ConversationalAgent
+    from engine import web_search
     from engine.assistant import KnowledgeBase, GroqAssistant, is_project_question, mentions_project, OFF_TOPIC_SUGGESTIONS
     from auth import AuthStore
     from storage import PersistentStore
@@ -47,6 +50,17 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if request.url.path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-store")  # personal data must not be cached
+    return response
 
 # Initialize engines & storage
 current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -70,10 +84,65 @@ print(f"Supabase auth: {'on' if config.SUPABASE_ENABLED else 'off (local account
 # A login returns an opaque session token (storage.create_session). The browser sends it as
 # "Authorization: Bearer <token>"; the user id is taken from the token, never from the request body.
 
-def token_user_id(authorization: Optional[str] = Header(None)) -> Optional[str]:
-    if authorization and authorization.lower().startswith("bearer "):
-        return store.get_session_user_id(authorization[7:].strip())
-    return None
+SESSION_COOKIE = "recoza_session"
+
+
+def session_token(request: Request) -> Optional[str]:
+    """The session token from the HttpOnly cookie (browser), or a Bearer header (API clients / tests)."""
+    token = request.cookies.get(SESSION_COOKIE)
+    if token:
+        return token
+    auth = request.headers.get("authorization", "")
+    return auth[7:].strip() if auth.lower().startswith("bearer ") else None
+
+
+def account_allowed(user_id: str) -> bool:
+    """Only authorised account kinds may hold a session: Supabase accounts when Supabase is configured,
+    demo profiles only when ENABLE_DEMO_ACCOUNTS is set."""
+    kind = store.account_type(user_id)
+    if kind == "demo":
+        return config.DEMO_ACCOUNTS_ENABLED
+    if kind == "local":
+        return not config.SUPABASE_ENABLED
+    return True
+
+
+def token_user_id(request: Request) -> Optional[str]:
+    uid = store.get_session_user_id(session_token(request) or "")
+    return uid if uid and account_allowed(uid) else None
+
+
+class RateLimiter:
+    """Sliding-window counter per key. ponytail: in-process memory, per server instance; use Redis if scaled out."""
+
+    def __init__(self):
+        self.events = defaultdict(deque)
+
+    def hit(self, key: str, limit: int, window_s: float) -> bool:
+        now = time.time()
+        q = self.events[key]
+        while q and q[0] < now - window_s:
+            q.popleft()
+        if len(q) >= limit:
+            return False
+        q.append(now)
+        return True
+
+    def clear(self, key: str) -> None:
+        self.events.pop(key, None)
+
+
+limiter = RateLimiter()
+
+
+def client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def check_login_rate(request: Request, email: str) -> None:
+    ip, em = client_ip(request), email.strip().lower()
+    if not limiter.hit(f"auth-ip:{ip}", 20, 600) or not limiter.hit(f"auth-email:{em}", 8, 600):
+        raise HTTPException(status_code=429, detail="Too many sign-in attempts. Please wait 10 minutes and try again.")
 
 def require_user(uid: Optional[str] = Depends(token_user_id)) -> str:
     if not uid:
@@ -116,6 +185,8 @@ def sanitize_preferences(prefs: Dict[str, Any]) -> Dict[str, Any]:
             out["show_explanations"] = bool(prefs["show_explanations"])
         if "memory_decay" in prefs:
             out["memory_decay"] = round(clamp(prefs["memory_decay"], 0.5, 0.99), 2)
+        if "web_search" in prefs:
+            out["web_search"] = bool(prefs["web_search"])
         if prefs.get("card_density") in ("comfortable", "compact"):
             out["card_density"] = prefs["card_density"]
     except (TypeError, ValueError):
@@ -137,9 +208,18 @@ def memory_for(user_id: str) -> UserMemory:
         memory.decay_factor = float(store.get_preferences(user_id).get("memory_decay", 0.85))
     return memory
 
-def session_response(user: dict, message: str) -> dict:
+def session_response(user: dict, message: str, response: Response) -> dict:
+    """Starts a session: the token goes into an HttpOnly cookie, never into the JSON body or JavaScript."""
     auth_store.get_or_create_memory(user["user_id"])
-    return {"success": True, "message": message, "user": user, "token": store.create_session(user["user_id"])}
+    response.set_cookie(
+        SESSION_COOKIE, store.create_session(user["user_id"]),
+        max_age=store.SESSION_TTL, httponly=True, samesite="lax", secure=config.COOKIE_SECURE, path="/",
+    )
+    return {"success": True, "message": message, "user": user}
+
+
+def end_session_cookie(response: Response) -> None:
+    response.delete_cookie(SESSION_COOKIE, path="/", samesite="lax", secure=config.COOKIE_SECURE)
 
 # Pydantic schemas
 class RecommendRequest(BaseModel):
@@ -213,11 +293,12 @@ def get_stats():
     return graph_engine.get_stats()
 
 @app.get("/api/categories")
-def get_categories():
+def get_categories(_: str = Depends(require_user)):
     return {"categories": graph_engine.get_categories()}
 
 @app.get("/api/catalog")
 def get_catalog(
+    _: str = Depends(require_user),
     q: Optional[str] = "",
     category: Optional[str] = None,
     community_id: Optional[int] = None,
@@ -235,7 +316,7 @@ def get_catalog(
     )
 
 @app.get("/api/catalog/{item_id}")
-def get_item_detail(item_id: str):
+def get_item_detail(item_id: str, _: str = Depends(require_user)):
     if item_id not in graph_engine.items_meta:
         raise HTTPException(status_code=404, detail="Item not found")
     item = graph_engine.get_item(item_id)
@@ -248,8 +329,7 @@ def get_item_detail(item_id: str):
 # ----------------- RECOMMENDATION & CHAT ENDPOINTS -----------------
 
 @app.post("/api/recommend")
-def get_recommendations(req: RecommendRequest, token_uid: Optional[str] = Depends(token_user_id)):
-    user_id = acting_user(req.user_id, token_uid)
+def get_recommendations(req: RecommendRequest, user_id: str = Depends(require_user)):
     memory = memory_for(user_id)
     recs = ranker.recommend(
         memory=memory,
@@ -274,12 +354,51 @@ def get_recommendations(req: RecommendRequest, token_uid: Optional[str] = Depend
     }
 
 @app.post("/api/chat")
-def chat_with_assistant(req: ChatRequest, token_uid: Optional[str] = Depends(token_user_id)):
+def chat_with_assistant(req: ChatRequest, request: Request, token_uid: Optional[str] = Depends(token_user_id)):
+    # Signed-in users, or the landing page's guest demo (guest ids only, rate-limited to protect the LLM quota).
+    if not token_uid and not limiter.hit(f"guest-chat:{client_ip(request)}", 15, 60):
+        raise HTTPException(status_code=429, detail="The demo is busy. Please wait a minute, or sign in.")
     user_id, session_id, message = chat_inputs(req, token_uid)
     response, kb_hits, rule_mode = run_pipeline(user_id, session_id, message)
+    if response.get("needs_web"):
+        return web_response(user_id, session_id, message, response)
     if rule_mode:
         return response
     return assistant.respond(user_id, session_id, message, response, kb_hits)
+
+
+CATALOG_SCOPE = ("That isn't in the Recoza catalog, which covers toys and games (2,399 items) plus a small set of "
+                 "laptops, movies, creator gear and audio products.")
+
+WEB_SUGGESTIONS = ["Show cheaper alternatives", "Compare the top two", "Recommend a STEM kit under $50"]
+
+
+def web_response(user_id: str, session_id: str, message: str, base: dict) -> dict:
+    """Answers an out-of-catalog request from web search. Results are labelled as web data: not graph-verified."""
+    key = (user_id or "guest", session_id or "default")
+    try:
+        data = web_search.search_products(config.GROQ_API_KEY, config.GROQ_WEB_MODEL, message, list(assistant.history[key]))
+    except Exception as e:  # network, rate limit, unexpected payload: fall back to the honest catalog answer
+        print(f"[web] search failed: {e}")
+        return {**base, "needs_web": False,
+                "reply": CATALOG_SCOPE + " Web search is unavailable right now, so please try again in a moment."}
+    products = data["products"]
+    if data["summary"].startswith("[OFF_TOPIC]"):
+        reply = data["summary"].replace("[OFF_TOPIC]", "").strip() or "I can help you find products or explain how Recoza works."
+        assistant.history[key].extend([{"role": "user", "content": message}, {"role": "assistant", "content": reply}])
+        return {"reply": reply, "items": [], "title": base.get("title"), "sources": [],
+                "suggested_replies": ["Recommend a STEM kit under $50", "Best phone under ₹30,000", "How does Recoza work?"],
+                "llm": {"used": True, "model": config.GROQ_WEB_MODEL, "mode": "web"}}
+    reply = data["summary"] or (
+        f"Here is what I found on the web for “{message}”." if products
+        else "I searched the web but could not find reliable product details. Try adding the brand or model name.")
+    assistant.history[key].extend([{"role": "user", "content": message}, {"role": "assistant", "content": reply}])
+    return {
+        "reply": reply, "items": [], "mode": "web",
+        "web_results": products, "web_sources": data["sources"],
+        "title": base.get("title"), "suggested_replies": WEB_SUGGESTIONS if products else base.get("suggested_replies", []),
+        "sources": [], "llm": {"used": True, "model": config.GROQ_WEB_MODEL, "mode": "web"},
+    }
 
 
 def chat_inputs(req: ChatRequest, token_uid: Optional[str]):
@@ -323,6 +442,7 @@ def run_pipeline(user_id: str, session_id: str, message: str, refresh: bool = Fa
             'items': [],
             'clarification_needed': False,
             'suggested_replies': ["How are recommendations explained?", "What dataset do you use?", "Recommend a STEM kit under $50"],
+            'project_question': True,
             'memory_summary': memory.to_dict(graph_engine.item_to_comm),
         }
         kb_hits = knowledge.ranked_all(message, k=5)
@@ -338,6 +458,28 @@ def run_pipeline(user_id: str, session_id: str, message: str, refresh: bool = Fa
 
     persist_memory(user_id)
     response["title"] = suggest_title(message, response)
+
+    # Relevance gate: never present unrelated catalog items. Out-of-catalog requests go to web search instead.
+    constraints = response.get("extracted_constraints") or {}
+    if not refresh and not response.get("project_question") and not response.get("clarification_needed") and \
+            web_search.needs_web(message, response.get("items") or [], constraints):
+        if web_search.looks_off_topic(message):
+            return {
+                "reply": "I can help you find products, compare them, or explain how Recoza works, but not with that.",
+                "items": [], "title": response["title"],
+                "suggested_replies": ["Recommend a STEM kit under $50", "Best phone under ₹30,000", "How does Recoza work?"],
+                "llm": {"used": False, "model": None, "mode": "rule"},
+            }, [], True
+        prefs = store.get_preferences(user_id) if store.is_registered(user_id) else {}
+        allowed = assistant.enabled and prefs.get("web_search", True)
+        return {
+            "reply": CATALOG_SCOPE + (" Searching the web instead." if allowed else
+                                      " Web search is turned off in Settings, so I can't look it up."),
+            "items": [], "needs_web": allowed, "title": response["title"],
+            "suggested_replies": ["Recommend a STEM kit under $50", "Laptop for programming under ₹70,000"],
+            "llm": {"used": False, "model": None, "mode": "rule"},
+        }, [], not allowed
+
     rule_mode = (store.is_registered(user_id) and store.get_preferences(user_id).get("ai_mode") == "rule") or not assistant.enabled
     if rule_mode:
         # Rule-based reply (chosen in Settings, or no LLM configured): same evidence fields, no LLM call.
@@ -351,13 +493,19 @@ def sse(event: str, data: dict) -> str:
 
 
 @app.post("/api/chat/stream")
-def chat_stream(req: ChatRequest, token_uid: Optional[str] = Depends(token_user_id)):
+def chat_stream(req: ChatRequest, token_uid: str = Depends(require_user)):
     """Server-sent events: 'meta' (products, constraints, sources) first, then 'delta' text chunks while
     the LLM writes, an optional 'off_topic', and 'done' with the final cleaned reply."""
     user_id, session_id, message = chat_inputs(req, token_uid)
     response, kb_hits, rule_mode = run_pipeline(user_id, session_id, message)
 
     def events():
+        if response.get("needs_web"):
+            yield sse("status", {"text": "Not in the catalog. Searching the web…"})
+            web = web_response(user_id, session_id, message, response)
+            yield sse("meta", {k: v for k, v in web.items() if k != "reply"})
+            yield sse("done", {"reply": web["reply"], "llm": web["llm"], "items": [], "suggested_replies": web["suggested_replies"]})
+            return
         if rule_mode:
             yield sse("meta", {k: v for k, v in response.items() if k != "reply"})
             yield sse("done", {"reply": response["reply"], "llm": response["llm"]})
@@ -394,9 +542,8 @@ CLEARABLE = {
 }
 
 @app.post("/api/chat/constraints")
-def remove_constraint(req: ConstraintEditRequest, token_uid: Optional[str] = Depends(token_user_id)):
+def remove_constraint(req: ConstraintEditRequest, user_id: str = Depends(require_user)):
     """Removes one active constraint from a chat and re-runs its last search without it."""
-    user_id = acting_user(req.user_id, token_uid)
     memory = memory_for(user_id)
     session = memory.get_session(req.session_id)
     if req.key == "exclusion" and req.value:
@@ -417,10 +564,9 @@ def remove_constraint(req: ConstraintEditRequest, token_uid: Optional[str] = Dep
     return assistant.respond(user_id, req.session_id, f"{last_query} {note}", response, kb_hits)
 
 @app.post("/api/feedback")
-def submit_feedback(req: FeedbackRequest, token_uid: Optional[str] = Depends(token_user_id)):
+def submit_feedback(req: FeedbackRequest, user_id: str = Depends(require_user)):
     if req.item_id not in graph_engine.items_meta:
         raise HTTPException(status_code=404, detail="Item not found in catalog")
-    user_id = acting_user(req.user_id, token_uid)
     memory = auth_store.get_or_create_memory(user_id)
     record = memory.add_feedback(req.item_id, req.feedback_type, reason=req.reason or "", note=req.note or "")
     if req.feedback_type in ("like", "save"):
@@ -535,10 +681,9 @@ def get_evaluation_benchmarks():
     }
 
 @app.post("/api/user/interaction")
-def record_interaction(req: InteractionRequest, token_uid: Optional[str] = Depends(token_user_id)):
+def record_interaction(req: InteractionRequest, user_id: str = Depends(require_user)):
     if req.item_id not in graph_engine.items_meta:
         raise HTTPException(status_code=404, detail="Item not found")
-    user_id = acting_user(req.user_id, token_uid)
     memory = auth_store.get_or_create_memory(user_id)
     item_title = graph_engine.items_meta[req.item_id].get('title', '')
     note_interaction(memory, req.item_id)
@@ -552,11 +697,12 @@ def record_interaction(req: InteractionRequest, token_uid: Optional[str] = Depen
 # ----------------- REAL AUTHENTICATION & PROFILE ENDPOINTS -----------------
 
 @app.post("/api/auth/register")
-def register_user(req: RegisterRequest):
+def register_user(req: RegisterRequest, request: Request, response: Response):
     if not req.name or not req.email or not req.password:
         raise HTTPException(status_code=400, detail="All fields are required.")
-    if len(req.password) < 6:
-        raise HTTPException(status_code=400, detail="Password must be at least 6 characters.")
+    check_login_rate(request, req.email)
+    if len(req.password) < 8:
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters.")
     if config.SUPABASE_ENABLED:
         if store.has_local_password(req.email):
             raise HTTPException(status_code=400, detail="An account with this email already exists. Try signing in.")
@@ -571,16 +717,22 @@ def register_user(req: RegisterRequest):
                 "message": f"Account created. We sent a confirmation link to {req.email.strip()}. Confirm it, then sign in."
             }
         user = store.upsert_supabase_user(res["user"]["id"], req.email, req.name)
-        return session_response(user, "Account created successfully.")
+        return session_response(user, "Account created successfully.", response)
     try:
         user = store.register_user(req.name, req.email, req.password)
-        return session_response(user, "Account created successfully.")
+        return session_response(user, "Account created successfully.", response)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 @app.post("/api/auth/login-email")
-def login_with_email(req: AuthLoginRequest):
-    if config.SUPABASE_ENABLED and not store.has_local_password(req.email):
+def login_with_email(req: AuthLoginRequest, request: Request, response: Response):
+    check_login_rate(request, req.email)
+    uid = store.data["email_to_id"].get(req.email.strip().lower(), "")
+    is_demo = store.account_type(uid) == "demo" if uid else False
+    if is_demo and not config.DEMO_ACCOUNTS_ENABLED:
+        raise HTTPException(status_code=403, detail="Demo profiles are disabled on this server. Sign in with your own account.")
+    if config.SUPABASE_ENABLED and not is_demo:
+        # With Supabase configured, Supabase is the only identity provider for real accounts.
         try:
             res = supabase_auth.sign_in(req.email.strip(), req.password)
         except supabase_auth.SupabaseAuthError as e:
@@ -588,11 +740,13 @@ def login_with_email(req: AuthLoginRequest):
         sb_user = res["user"]
         user = store.upsert_supabase_user(sb_user["id"], sb_user.get("email") or req.email,
                                           supabase_auth.display_name(sb_user, req.email))
-        return session_response(user, "Login successful.")
+        limiter.clear(f"auth-email:{req.email.strip().lower()}")
+        return session_response(user, "Login successful.", response)
     user = store.authenticate_user(req.email, req.password)
     if not user:
         raise HTTPException(status_code=401, detail="Invalid email or password.")
-    return session_response(user, "Login successful.")
+    limiter.clear(f"auth-email:{req.email.strip().lower()}")
+    return session_response(user, "Login successful.", response)
 
 @app.get("/api/auth/me")
 def get_current_user(user_id: str = Depends(require_user)):
@@ -611,14 +765,17 @@ def get_current_user(user_id: str = Depends(require_user)):
     }
 
 @app.post("/api/auth/logout")
-def logout(authorization: Optional[str] = Header(None)):
-    if authorization and authorization.lower().startswith("bearer "):
-        store.delete_session(authorization[7:].strip())
+def logout(request: Request, response: Response):
+    token = session_token(request)
+    if token:
+        store.delete_session(token)
+    end_session_cookie(response)
     return {"success": True}
 
-@app.get("/api/auth/demo-users")
-def get_demo_users():
-    return {"demo_users": auth_store.list_demo_users()}
+@app.get("/api/auth/config")
+def auth_config():
+    """Public: tells the login page which sign-in options exist."""
+    return {"supabase": config.SUPABASE_ENABLED, "demo_accounts": config.DEMO_ACCOUNTS_ENABLED}
 
 # ----------------- PREFERENCES & ONBOARDING ENDPOINTS -----------------
 
@@ -751,8 +908,8 @@ def change_password(req: ChangePasswordRequest, user_id: str = Depends(require_u
     kind = store.account_type(user_id)
     if kind == "demo":
         raise HTTPException(status_code=403, detail="Demo profiles are shared, so their password can't be changed.")
-    if len(req.new_password) < 6:
-        raise HTTPException(status_code=400, detail="New password must be at least 6 characters.")
+    if len(req.new_password) < 8:
+        raise HTTPException(status_code=400, detail="New password must be at least 8 characters.")
     if req.new_password == req.current_password:
         raise HTTPException(status_code=400, detail="New password must be different from the current one.")
     email = store.get_user(user_id)["email"]
@@ -769,7 +926,8 @@ def change_password(req: ChangePasswordRequest, user_id: str = Depends(require_u
     return {"success": True, "message": "Password updated."}
 
 @app.post("/api/auth/logout-all")
-def logout_everywhere(user_id: str = Depends(require_user)):
+def logout_everywhere(response: Response, user_id: str = Depends(require_user)):
+    end_session_cookie(response)
     return {"success": True, "signed_out": store.delete_user_sessions(user_id)}
 
 @app.get("/api/user/export")
@@ -795,7 +953,7 @@ def reset_memory(user_id: str = Depends(require_user)):
     return {"success": True}
 
 @app.delete("/api/user/account")
-def delete_account(req: DeleteAccountRequest, user_id: str = Depends(require_user)):
+def delete_account(req: DeleteAccountRequest, response: Response, user_id: str = Depends(require_user)):
     if req.confirm != "DELETE":
         raise HTTPException(status_code=400, detail='Type DELETE to confirm.')
     kind = store.account_type(user_id)
@@ -809,6 +967,7 @@ def delete_account(req: DeleteAccountRequest, user_id: str = Depends(require_use
             raise HTTPException(status_code=502, detail=f"Could not delete the Supabase login: {e}")
     store.delete_user(user_id)
     auth_store.sessions.pop(user_id, None)
+    end_session_cookie(response)
     return {"success": True, "supabase_login_removed": supabase_removed}
 
 

@@ -54,6 +54,7 @@ import {
   removeChatConstraint
 } from '../../api'
 import type { ChatConstraints } from '../../types'
+import { WebResults } from './WebResults'
 
 interface DashboardProps {
   user: UserProfile
@@ -139,6 +140,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   ])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
+  const [statusText, setStatusText] = useState('')
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   // User Memory & Saved items
@@ -329,13 +331,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
           meta: meta => {
             update({
               items: meta.items, suggested_replies: meta.suggested_replies, clarification_needed: meta.clarification_needed,
-              sources: meta.sources, llm: meta.llm, constraints: meta.extracted_constraints
+              sources: meta.sources, llm: meta.llm, constraints: meta.extracted_constraints,
+              mode: meta.mode, web_results: meta.web_results, web_sources: meta.web_sources
             })
             if (meta.memory_summary) setMemoryState(meta.memory_summary)
             if (isNewTitle && meta.title) { suggestedTitle = meta.title; setSessionTitle(meta.title) }
           },
           delta: text => update({ text: draft.text + text }),
-          offTopic: () => update({ items: [] })
+          offTopic: () => update({ items: [] }),
+          status: text => setStatusText(text)
         }
       )
       update({
@@ -361,6 +365,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       ])
     } finally {
       setLoading(false)
+      setStatusText('')
     }
   }
 
@@ -572,7 +577,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-faint">
                       {msg.llm && (
                         <span title={msg.llm.used ? 'The LLM phrased this reply from the verified results below.' : 'Reply written by the rule-based pipeline.'}>
-                          {msg.llm.used ? `Written by ${msg.llm.model || 'the LLM'} from verified results` : 'Rule-based reply'}
+                          {msg.mode === 'web'
+                            ? `Found by web search (${msg.llm.model || 'LLM'}) · not from the Recoza catalog`
+                            : msg.llm.used ? `Written by ${msg.llm.model || 'the LLM'} from verified results` : 'Rule-based reply'}
                         </span>
                       )}
                       {msg.sources && msg.sources.length > 0 && <span aria-hidden>·</span>}
@@ -580,6 +587,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         <span key={src} className="rounded border border-line bg-surface px-1.5 py-0.5" title="Project knowledge passage used">{src}</span>
                       ))}
                     </div>
+                  )}
+
+                  {!isUser && msg.web_results && msg.web_results.length > 0 && (
+                    <WebResults results={msg.web_results} sources={msg.web_sources} />
                   )}
 
                   {/* Recommendation Cards inside Assistant Message */}
@@ -802,7 +813,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   <div className="w-1.5 h-1.5 rounded-full bg-brand typing-dot" style={{ animationDelay: '150ms' }} />
                   <div className="w-1.5 h-1.5 rounded-full bg-brand typing-dot" style={{ animationDelay: '300ms' }} />
                 </div>
-                <span>Ranking candidates and checking your constraints…</span>
+                <span>{statusText || 'Ranking candidates and checking your constraints…'}</span>
               </div>
             </div>
           )}

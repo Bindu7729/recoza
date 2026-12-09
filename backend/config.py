@@ -39,7 +39,14 @@ SUPABASE_KEY = _first(
 SUPABASE_SERVICE_ROLE_KEY = _first("SUPABASE_SERVICE_ROLE_KEY")
 GROQ_API_KEY = _first("GROQ_API_KEY")
 GROQ_MODEL = _first("GROQ_MODEL") or "openai/gpt-oss-120b"
+# Web search sends large search results to the model; the 20b model has more free-tier headroom.
+GROQ_WEB_MODEL = _first("GROQ_WEB_MODEL") or "openai/gpt-oss-20b"
 ALLOWED_ORIGINS = [o.strip() for o in _first("ALLOWED_ORIGINS").split(",") if o.strip()] or ["http://localhost:5173"]
 
 SUPABASE_ENABLED = bool(SUPABASE_URL and SUPABASE_KEY)
+
+# Shared demo profiles (alex@ / sarah@recoza.io) have a public password: keep them off unless you are demoing.
+DEMO_ACCOUNTS_ENABLED = _first("ENABLE_DEMO_ACCOUNTS").lower() in ("1", "true", "yes")
+# Set COOKIE_SECURE=true when serving over HTTPS so the session cookie is never sent over plain HTTP.
+COOKIE_SECURE = _first("COOKIE_SECURE").lower() in ("1", "true", "yes")
 GROQ_ENABLED = bool(GROQ_API_KEY)

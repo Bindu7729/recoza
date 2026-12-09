@@ -1,6 +1,6 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Eye, EyeOff, ArrowRight, ArrowLeft, AlertCircle, Check } from 'lucide-react'
-import { registerUser, loginUserWithEmail } from '../../api'
+import { registerUser, loginUserWithEmail, fetchAuthConfig } from '../../api'
 import { UserProfile } from '../../types'
 import { Logo } from '../../landing/Nav'
 import { btnPrimary } from '../../landing/ui'
@@ -31,31 +31,31 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess, onBackToHome,
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
-  const finish = (res: { user: UserProfile; token: string }) => {
-    localStorage.setItem('recoza_user_id', res.user.user_id)
-    localStorage.setItem('recoza_token', res.token)
-    onAuthSuccess(res.user)
-  }
+  // The server set an HttpOnly session cookie; nothing to store here.
+  const finish = (res: { user: UserProfile }) => onAuthSuccess(res.user)
+
+  const [demoEnabled, setDemoEnabled] = useState(false)
+  useEffect(() => { fetchAuthConfig().then(c => setDemoEnabled(c.demo_accounts)) }, [])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
     if (!email.trim() || !password.trim()) return setError('Please enter your email and password.')
     if (mode === 'register' && !name.trim()) return setError('Please enter your full name.')
-    if (mode === 'register' && password.length < 6) return setError('Password must be at least 6 characters.')
+    if (mode === 'register' && password.length < 8) return setError('Password must be at least 8 characters.')
 
     setLoading(true)
     setNotice(null)
     try {
       if (mode === 'register') {
         const res = await registerUser(name.trim(), email.trim(), password)
-        if (res.needs_confirmation || !res.user || !res.token) {
+        if (res.needs_confirmation || !res.user) {
           setNotice(res.message)
           setMode('login')
           setPassword('')
           return
         }
-        finish({ user: res.user, token: res.token })
+        finish({ user: res.user })
       } else {
         finish(await loginUserWithEmail(email.trim(), password))
       }
@@ -163,7 +163,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess, onBackToHome,
                   {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                 </button>
               </div>
-              {mode === 'register' && <p className="mt-1.5 text-xs text-faint">At least 6 characters.</p>}
+              {mode === 'register' && <p className="mt-1.5 text-xs text-faint">At least 8 characters.</p>}
             </div>
             <button type="submit" disabled={loading} className={`${btnPrimary} w-full py-3`}>
               {loading ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}
@@ -171,7 +171,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess, onBackToHome,
             </button>
           </form>
 
-          <div className="mt-10">
+          {demoEnabled && <div className="mt-10">
             <p className="text-sm font-medium">Or try a demo profile</p>
             <p className="text-xs text-faint mt-0.5">Pre-seeded accounts with history, so recommendations are personalised straight away.</p>
             <div className="mt-3 grid grid-cols-2 gap-2">
@@ -185,7 +185,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess, onBackToHome,
                 </button>
               ))}
             </div>
-          </div>
+          </div>}
         </div>
       </main>
     </div>

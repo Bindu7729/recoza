@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router'
-import { fetchCurrentUser, logoutSession, TOKEN_KEY } from '../api'
+import { fetchCurrentUser, logoutSession } from '../api'
 import type { UserProfile } from '../types'
 
 type AuthState = {
@@ -12,8 +12,9 @@ type AuthState = {
 
 const AuthContext = createContext<AuthState | null>(null)
 
-const clearLocal = () => {
-  localStorage.removeItem(TOKEN_KEY)
+// Older builds kept the session token in localStorage; remove any leftovers.
+const clearLegacyStorage = () => {
+  localStorage.removeItem('recoza_token')
   localStorage.removeItem('recoza_user_id')
 }
 
@@ -21,26 +22,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null)
   const [loading, setLoading] = useState(true)
 
-  // Restore the session from the stored token.
+  // Ask the server who we are: the HttpOnly session cookie is the only proof of sign-in.
   useEffect(() => {
-    const uid = localStorage.getItem('recoza_user_id')
-    if (!localStorage.getItem(TOKEN_KEY) || !uid) { setLoading(false); return }
-    fetchCurrentUser(uid)
+    clearLegacyStorage()
+    fetchCurrentUser()
       .then(setUser)
-      .catch(() => clearLocal())
+      .catch(() => setUser(null))
       .finally(() => setLoading(false))
   }, [])
 
   // Any 401 on an authenticated request means the session ended (expired or logged out elsewhere).
   useEffect(() => {
-    const onUnauthorized = () => { clearLocal(); setUser(null) }
+    const onUnauthorized = () => setUser(null)
     window.addEventListener('recoza:unauthorized', onUnauthorized)
     return () => window.removeEventListener('recoza:unauthorized', onUnauthorized)
   }, [])
 
   const signOut = useCallback(async () => {
     await logoutSession()
-    clearLocal()
     setUser(null)
   }, [])
 

@@ -50,6 +50,7 @@ export interface UserPreferences {
   show_explanations?: boolean;
   memory_decay?: number;
   card_density?: 'comfortable' | 'compact';
+  web_search?: boolean;
 }
 
 export interface AccountInfo {
@@ -97,6 +98,24 @@ export interface ChatMessage {
   /** Constraints active after this turn (editable chips). */
   constraints?: ChatConstraints;
   streaming?: boolean;
+  /** 'web' when the answer came from web search (product not in the catalog). */
+  mode?: string;
+  web_results?: WebProduct[];
+  web_sources?: WebSource[];
+}
+
+export interface WebProduct {
+  name: string;
+  brand: string;
+  price: string;
+  highlights: string[];
+  why: string;
+  url: string;
+}
+
+export interface WebSource {
+  title: string;
+  url: string;
 }
 
 export interface ChatConstraints {

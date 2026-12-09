@@ -3,6 +3,8 @@ import { ArrowUp, RotateCcw, Star, AlertTriangle, ExternalLink } from 'lucide-re
 import { sendChatMessage } from '../api'
 import type { Item } from '../types'
 import { Chip, Eyebrow, H2, Lead, MockWindow, Section, btnPrimary } from './ui'
+import { WebResults } from '../components/dashboard/WebResults'
+import type { WebProduct, WebSource } from '../types'
 
 // Item counts per domain in the live catalog (recoza_catalog_metadata.json).
 const DOMAINS = [
@@ -13,7 +15,7 @@ const DOMAINS = [
   { name: 'Audio & tech', count: '5', prompts: ['Noise-cancelling headphones for travel'] },
 ]
 
-type Turn = { q: string; reply: string; items: Item[] }
+type Turn = { q: string; reply: string; items: Item[]; web?: WebProduct[]; webSources?: WebSource[] }
 
 const newSession = () => `landing_${Math.random().toString(36).slice(2, 10)}`
 
@@ -31,7 +33,8 @@ export function LiveDemo({ onOpenApp }: { onOpenApp: (prompt: string) => void })
     setLoading(true); setError(''); setInput('')
     try {
       const res = await sendChatMessage({ user_id: session.current, session_id: session.current, message: q })
-      setTurns(t => [...t, { q, reply: res.reply.replace(/\*\*/g, ''), items: res.items ?? [] }])
+      const r = res as typeof res & { web_results?: WebProduct[]; web_sources?: WebSource[] }
+      setTurns(t => [...t, { q, reply: res.reply.replace(/\*\*/g, ''), items: res.items ?? [], web: r.web_results, webSources: r.web_sources }])
     } catch {
       setError('The recommendation server is not reachable. Start the backend on port 8000 and try again.')
     } finally {
@@ -49,7 +52,8 @@ export function LiveDemo({ onOpenApp }: { onOpenApp: (prompt: string) => void })
       <H2 className="max-w-3xl">Ask it something, then change your mind</H2>
       <Lead>
         This talks to the real engine. Follow up with “under $25” or “no LEGO” and watch the constraints carry over.
-        Most of the catalog is Amazon Toys &amp; Games; the other domains are small curated sets.
+        Most of the catalog is Amazon Toys &amp; Games; the other domains are small curated sets. Ask for
+        something it does not carry, like a phone, and it searches the web instead, with sources.
       </Lead>
 
       <div role="tablist" aria-label="Catalog domains" className="mt-10 flex flex-wrap gap-2">
@@ -115,6 +119,7 @@ export function LiveDemo({ onOpenApp }: { onOpenApp: (prompt: string) => void })
                   </ol>
                 )}
                 <p className="text-sm text-ink leading-relaxed">{last.reply}</p>
+                {last.web && last.web.length > 0 && <div className="mt-5"><WebResults results={last.web} sources={last.webSources} /></div>}
                 {last.items.length > 0 && (
                   <div className="mt-5 grid gap-4 sm:grid-cols-2">
                     {last.items.slice(0, 4).map(it => <ResultCard key={it.item_id} item={it} />)}

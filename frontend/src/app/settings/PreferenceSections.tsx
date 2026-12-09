@@ -54,6 +54,9 @@ export function AssistantSection() {
               options={[{ value: 3, label: '3' }, { value: 4, label: '4' }, { value: 6, label: '6' }]}
               onChange={v => save({ results_count: v })} />
           </Row>
+          <Row label="Search the web when the catalog has no match" hint="For phones, TVs and other products Recoza does not carry. Web results are labelled and not graph-verified." htmlFor="set-web">
+            <Toggle id="set-web" checked={p.web_search ?? true} onChange={v => save({ web_search: v })} disabled={!!account && !account.llm_available} />
+          </Row>
           <Row label='Show "Why recommended" on cards' hint="The full explanation is always on the product page." htmlFor="set-expl">
             <Toggle id="set-expl" checked={p.show_explanations ?? true} onChange={v => save({ show_explanations: v })} />
           </Row>

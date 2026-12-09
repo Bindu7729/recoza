@@ -26,6 +26,7 @@ PREFERENCE_DEFAULTS = {
     "show_explanations": True,   # show the "Why recommended" box on chat cards
     "memory_decay": 0.85,        # alpha in w = alpha^delta
     "card_density": "comfortable",  # or 'compact'
+    "web_search": True,          # search the web when the catalog has nothing relevant
 }
 
 def hash_password(password: str, salt: str = "recoza_salt_2026") -> str:
@@ -192,7 +193,7 @@ class PersistentStore:
         return safe_user
 
     # Login sessions: opaque random tokens; only their SHA-256 is stored on disk.
-    SESSION_TTL = 30 * 86400
+    SESSION_TTL = 7 * 86400
 
     @staticmethod
     def _token_key(token: str) -> str:

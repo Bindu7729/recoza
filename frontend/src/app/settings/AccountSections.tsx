@@ -84,7 +84,7 @@ export function SecuritySection() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    if (next.length < 6) return setSt({ kind: 'error', text: 'New password must be at least 6 characters.' })
+    if (next.length < 8) return setSt({ kind: 'error', text: 'New password must be at least 8 characters.' })
     if (next !== confirm) return setSt({ kind: 'error', text: 'The new passwords do not match.' })
     setBusy(true); setSt(idle)
     try { await changePassword(cur, next); setCur(''); setNext(''); setConfirm(''); setSt({ kind: 'ok', text: 'Password updated' }) }
@@ -117,7 +117,7 @@ export function SecuritySection() {
 
         <SettingsCard
           title="Sessions"
-          description="Signing in on a browser creates a session that lasts 30 days."
+          description="Signing in on a browser creates a session that lasts 7 days. It is stored in a secure cookie that page scripts cannot read."
           footer={<>
             <button onClick={() => { navigate('/'); signOut() }} className={btnLine}>Sign out</button>
             <button onClick={() => setAskAll(true)} className={btnDanger}>Sign out everywhere</button>

@@ -17,16 +17,20 @@ import {
 
 const BASE_URL = '/api'
 
-export const TOKEN_KEY = 'recoza_token'
-
-/** fetch with the session token attached. A 401 on an authenticated call means the session ended. */
+/**
+ * fetch with the session cookie. The session token lives in an HttpOnly cookie set by the server,
+ * so page scripts never see it. A 401 means there is no valid session (signed out or expired).
+ */
 async function apiFetch(url: string, init: RequestInit = {}): Promise<Response> {
-  const token = localStorage.getItem(TOKEN_KEY)
-  const headers = new Headers(init.headers)
-  if (token) headers.set('Authorization', `Bearer ${token}`)
-  const res = await fetch(url, { ...init, headers })
-  if (res.status === 401 && token) window.dispatchEvent(new Event('recoza:unauthorized'))
+  const res = await fetch(url, { ...init, credentials: 'same-origin' })
+  if (res.status === 401) window.dispatchEvent(new Event('recoza:unauthorized'))
   return res
+}
+
+export async function fetchAuthConfig(): Promise<{ supabase: boolean; demo_accounts: boolean }> {
+  const res = await fetch(`${BASE_URL}/auth/config`)
+  if (!res.ok) return { supabase: false, demo_accounts: false }
+  return res.json()
 }
 
 export async function logoutSession(): Promise<void> {
@@ -180,7 +184,6 @@ export async function registerUser(name: string, email: string, password: string
   // When Supabase requires email confirmation there is no user/token yet.
   needs_confirmation?: boolean
   user?: UserProfile
-  token?: string
 }> {
   const res = await apiFetch(`${BASE_URL}/auth/register`, {
     method: 'POST',
@@ -196,7 +199,6 @@ export async function loginUserWithEmail(email: string, password: string): Promi
   success: boolean
   message: string
   user: UserProfile
-  token: string
 }> {
   const res = await apiFetch(`${BASE_URL}/auth/login-email`, {
     method: 'POST',
@@ -208,8 +210,8 @@ export async function loginUserWithEmail(email: string, password: string): Promi
   return data
 }
 
-export async function fetchCurrentUser(userId: string): Promise<UserProfile> {
-  const res = await apiFetch(`${BASE_URL}/auth/me?user_id=${encodeURIComponent(userId)}`)
+export async function fetchCurrentUser(): Promise<UserProfile> {
+  const res = await apiFetch(`${BASE_URL}/auth/me`)
   if (!res.ok) throw new Error('Failed to fetch user')
   const data = await res.json()
   return data.user
@@ -410,13 +412,16 @@ export type ChatMeta = {
   extracted_constraints?: ChatConstraints
   memory_summary?: UserMemory
   title?: string
+  mode?: string
+  web_results?: import('./types').WebProduct[]
+  web_sources?: import('./types').WebSource[]
 }
 export type ChatDone = { reply: string; llm?: ChatMeta['llm']; items?: Item[]; suggested_replies?: string[] }
 
 /** POST /api/chat/stream and read its server-sent events: meta first, text deltas, then done. */
 export async function streamChat(
   params: { user_id?: string; message: string; session_id?: string },
-  on: { meta: (m: ChatMeta) => void; delta: (text: string) => void; offTopic: () => void }
+  on: { meta: (m: ChatMeta) => void; delta: (text: string) => void; offTopic: () => void; status?: (text: string) => void }
 ): Promise<ChatDone> {
   const res = await apiFetch(`${BASE_URL}/chat/stream`, {
     method: 'POST',
@@ -443,6 +448,7 @@ export async function streamChat(
       if (event === 'meta') on.meta(payload)
       else if (event === 'delta') on.delta(payload.text)
       else if (event === 'off_topic') on.offTopic()
+      else if (event === 'status') on.status?.(payload.text)
       else if (event === 'done') done = payload
     }
   }
