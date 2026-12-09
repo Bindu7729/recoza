@@ -158,8 +158,10 @@ export async function fetchEvaluationBenchmarks(): Promise<EvaluationData> {
 export async function registerUser(name: string, email: string, password: string): Promise<{
   success: boolean
   message: string
-  user: UserProfile
-  token: string
+  // When Supabase requires email confirmation there is no user/token yet.
+  needs_confirmation?: boolean
+  user?: UserProfile
+  token?: string
 }> {
   const res = await fetch(`${BASE_URL}/auth/register`, {
     method: 'POST',

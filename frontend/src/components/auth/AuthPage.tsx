@@ -26,6 +26,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess, onBackToHome 
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
 
   const finish = (res: { user: UserProfile; token: string }) => {
     localStorage.setItem('recoza_user_id', res.user.user_id)
@@ -41,10 +42,20 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess, onBackToHome 
     if (mode === 'register' && password.length < 6) return setError('Password must be at least 6 characters.')
 
     setLoading(true)
+    setNotice(null)
     try {
-      finish(mode === 'register'
-        ? await registerUser(name.trim(), email.trim(), password)
-        : await loginUserWithEmail(email.trim(), password))
+      if (mode === 'register') {
+        const res = await registerUser(name.trim(), email.trim(), password)
+        if (res.needs_confirmation || !res.user || !res.token) {
+          setNotice(res.message)
+          setMode('login')
+          setPassword('')
+          return
+        }
+        finish({ user: res.user, token: res.token })
+      } else {
+        finish(await loginUserWithEmail(email.trim(), password))
+      }
     } catch (err: any) {
       setError(err.message || 'Authentication failed. Please check your details.')
     } finally {
@@ -65,7 +76,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess, onBackToHome 
     }
   }
 
-  const switchMode = (m: 'login' | 'register') => { setMode(m); setError(null) }
+  const switchMode = (m: 'login' | 'register') => { setMode(m); setError(null); setNotice(null) }
 
   return (
     <div className="min-h-screen bg-app text-ink font-sans grid lg:grid-cols-[1fr_1.1fr]">
@@ -111,6 +122,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess, onBackToHome 
             </button>
           </p>
 
+          {notice && (
+            <p role="status" className="mt-6 flex items-start gap-2 rounded-md border border-brand/30 bg-brand-soft px-3.5 py-3 text-sm text-brand-strong">
+              <Check className="size-4 mt-0.5 shrink-0" aria-hidden />{notice}
+            </p>
+          )}
           {error && (
             <p role="alert" className="mt-6 flex items-start gap-2 rounded-md border border-rose-200 bg-rose-50 px-3.5 py-3 text-sm text-rose-700">
               <AlertCircle className="size-4 mt-0.5 shrink-0" aria-hidden />{error}

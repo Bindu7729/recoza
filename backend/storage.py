@@ -168,12 +168,46 @@ class PersistentStore:
             return None
 
         user = self.data["users"][user_id]
-        if user["password_hash"] != hash_password(password):
+        if not user.get("password_hash") or user["password_hash"] != hash_password(password):
             return None
 
         safe_user = dict(user)
         del safe_user["password_hash"]
         return safe_user
+
+    def has_local_password(self, email: str) -> bool:
+        """True for demo personas and accounts created before Supabase was connected."""
+        uid = self.data["email_to_id"].get(email.strip().lower())
+        return bool(uid and self.data["users"].get(uid, {}).get("password_hash"))
+
+    def upsert_supabase_user(self, supabase_id: str, email: str, name: str) -> Dict[str, Any]:
+        """Creates (on first sign-in) or returns the local profile for a Supabase user.
+        Preferences, saved items and chats stay in this store, keyed by the Supabase user id."""
+        user_id = f"sb_{supabase_id}"
+        email_clean = email.strip().lower()
+        if user_id not in self.data["users"]:
+            self.data["users"][user_id] = {
+                "user_id": user_id,
+                "name": name.strip() or email_clean.split("@")[0],
+                "email": email_clean,
+                "is_first_time": True,
+                "role": "Member",
+                "auth_provider": "supabase",
+                "created_at": time.time(),
+                "preferences": {
+                    "interests": [],
+                    "relevance_weight": 75,
+                    "familiarity_weight": 60,
+                    "discovery_weight": 70,
+                    "priority_mode": True,
+                    "price_range": [0, 200]
+                }
+            }
+            self.data["saved_items"].setdefault(user_id, [])
+            self.data["chat_sessions"].setdefault(user_id, [])
+        self.data["email_to_id"][email_clean] = user_id
+        self._save()
+        return self.get_user(user_id)
 
     def get_user(self, user_id: str) -> Optional[Dict[str, Any]]:
         user = self.data["users"].get(user_id)

@@ -3,7 +3,7 @@ import { Logo } from './Nav'
 import { Eyebrow, H2, Section, btnPrimary, btnSecondary } from './ui'
 
 const FAQ = [
-  ['Is this a large language model?', 'No. Understanding, retrieval, ranking and explanation are deterministic Python. That is a deliberate choice: nothing in a result can be invented, but phrasing it does not recognise will be missed.'],
+  ['Does it use a large language model?', 'Only to write the chat reply. Retrieval, verification, ranking and explanations are deterministic Python. The LLM (served by Groq) receives the verified products and passages from a project knowledge base, and is instructed to mention nothing outside them. If it is unavailable, the rule-based reply is shown instead.'],
   ['Where does the data come from?', 'The core is the Amazon Reviews Toys & Games dataset: 2,399 products and 9,514 interactions. A small curated set of laptops, movies, creator gear and audio products (27 items) shows that the pipeline works across domains.'],
   ['What is the community graph?', 'Products are linked when the same users interacted with both. Louvain community detection splits that graph into 14 communities (modularity Q = 0.2306), and 63,745 edges are kept at runtime.'],
   ['How is this different from CG-MAR?', 'CG-MAR proposed community-graph retrieval with specialised agents. GraphRAG-MAR adds conversational constraint extraction, short-term and long-term memory with recency decay, hard constraint checks, community-aware diversity and field-level explanations.'],

@@ -16,16 +16,20 @@ try:
     from .engine.ranking import RecommenderRanker
     from .engine.explainer import RecommendationExplainer
     from .engine.conversational_agent import ConversationalAgent
+    from .engine.assistant import KnowledgeBase, GroqAssistant, is_project_question
     from .auth import AuthStore
     from .storage import PersistentStore
+    from . import config, supabase_auth
 except (ImportError, ValueError):
     from engine.graph_engine import GraphEngine
     from engine.memory import UserMemory
     from engine.ranking import RecommenderRanker
     from engine.explainer import RecommendationExplainer
     from engine.conversational_agent import ConversationalAgent
+    from engine.assistant import KnowledgeBase, GroqAssistant, is_project_question
     from auth import AuthStore
     from storage import PersistentStore
+    import config, supabase_auth
 
 app = FastAPI(
     title="Recoza Recommendation API",
@@ -36,7 +40,7 @@ app = FastAPI(
 # Enable CORS for frontend
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=config.ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -53,7 +57,12 @@ explainer = RecommendationExplainer(graph_engine)
 agent = ConversationalAgent(graph_engine, ranker, explainer)
 auth_store = AuthStore(graph_engine)
 store = PersistentStore()
+knowledge = KnowledgeBase(os.path.join(current_dir, "knowledge"))
+assistant = GroqAssistant(config.GROQ_API_KEY, config.GROQ_MODEL, knowledge)
 print("Recoza engines & persistent storage initialized successfully!")
+print(f"Supabase auth: {'on' if config.SUPABASE_ENABLED else 'off (local accounts)'} | "
+      f"Groq LLM: {'on, ' + config.GROQ_MODEL if config.GROQ_ENABLED else 'off (rule-based replies)'} | "
+      f"Knowledge passages: {len(knowledge.passages)}")
 
 # Pydantic schemas
 class RecommendRequest(BaseModel):
@@ -117,7 +126,9 @@ def health_check():
         "items_count": stats['total_items'],
         "communities": stats['unique_communities'],
         "graph_edges": stats['graph_edges'],
-        "modularity_q": stats['modularity_q']
+        "modularity_q": stats['modularity_q'],
+        "supabase_auth": config.SUPABASE_ENABLED,
+        "llm": {"enabled": config.GROQ_ENABLED, "model": config.GROQ_MODEL if config.GROQ_ENABLED else None}
     }
 
 @app.get("/api/stats")
@@ -192,9 +203,31 @@ def get_recommendations(req: RecommendRequest):
 def chat_with_assistant(req: ChatRequest):
     if not req.message or not req.message.strip():
         raise HTTPException(status_code=400, detail="Message cannot be empty")
+    message = req.message.strip()[:1000]
+    session_id = req.session_id or "default"
     memory = auth_store.get_or_create_memory(req.user_id)
-    response = agent.process_message(req.message, memory, session_id=req.session_id or "default")
-    return response
+    kb_hits = knowledge.search(message, k=3)
+
+    if is_project_question(message, kb_hits):
+        # Questions about Recoza itself: answer from the knowledge base, leave shopping constraints untouched.
+        response = {
+            'reply': kb_hits[0]['text'],
+            'items': [],
+            'clarification_needed': False,
+            'suggested_replies': ["How are recommendations explained?", "What dataset do you use?", "Recommend a STEM kit under $50"],
+            'memory_summary': memory.to_dict(graph_engine.item_to_comm),
+        }
+        kb_hits = knowledge.ranked_all(message, k=5)
+    else:
+        response = agent.process_message(message, memory, session_id=session_id)
+        if response.get('items'):
+            # Only pass a project passage along when it clearly matches, so product replies stay focused.
+            kb_hits = [h for h in kb_hits if h['score'] >= 3.0][:1]
+        else:
+            # Nothing to recommend: give the LLM the knowledge base in case this was really a project question.
+            kb_hits = knowledge.ranked_all(message, k=5)
+
+    return assistant.respond(req.user_id, session_id, message, response, kb_hits)
 
 @app.post("/api/feedback")
 def submit_feedback(req: FeedbackRequest):
@@ -330,6 +363,22 @@ def register_user(req: RegisterRequest):
         raise HTTPException(status_code=400, detail="All fields are required.")
     if len(req.password) < 6:
         raise HTTPException(status_code=400, detail="Password must be at least 6 characters.")
+    if config.SUPABASE_ENABLED:
+        if store.has_local_password(req.email):
+            raise HTTPException(status_code=400, detail="An account with this email already exists. Try signing in.")
+        try:
+            res = supabase_auth.sign_up(req.email.strip(), req.password, req.name.strip())
+        except supabase_auth.SupabaseAuthError as e:
+            raise HTTPException(status_code=e.status, detail=str(e))
+        if not res["access_token"]:
+            return {
+                "success": True,
+                "needs_confirmation": True,
+                "message": f"Account created. We sent a confirmation link to {req.email.strip()}. Confirm it, then sign in."
+            }
+        user = store.upsert_supabase_user(res["user"]["id"], req.email, req.name)
+        auth_store.get_or_create_memory(user["user_id"])
+        return {"success": True, "message": "Account created successfully.", "user": user, "token": res["access_token"]}
     try:
         user = store.register_user(req.name, req.email, req.password)
         # Initialize memory
@@ -345,6 +394,16 @@ def register_user(req: RegisterRequest):
 
 @app.post("/api/auth/login-email")
 def login_with_email(req: AuthLoginRequest):
+    if config.SUPABASE_ENABLED and not store.has_local_password(req.email):
+        try:
+            res = supabase_auth.sign_in(req.email.strip(), req.password)
+        except supabase_auth.SupabaseAuthError as e:
+            raise HTTPException(status_code=e.status, detail=str(e))
+        sb_user = res["user"]
+        user = store.upsert_supabase_user(sb_user["id"], sb_user.get("email") or req.email,
+                                          supabase_auth.display_name(sb_user, req.email))
+        auth_store.get_or_create_memory(user["user_id"])
+        return {"success": True, "message": "Login successful.", "user": user, "token": res["access_token"]}
     user = store.authenticate_user(req.email, req.password)
     if not user:
         raise HTTPException(status_code=401, detail="Invalid email or password.")

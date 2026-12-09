@@ -100,7 +100,7 @@ export function Pipeline() {
           <H2>Six stages, all in plain Python</H2>
           <Lead>
             The pipeline follows the CG-MAR idea of specialised agents, implemented as deterministic stages rather than
-            separate LLM agents. No language model is called, so nothing in a result can be invented.
+            separate LLM agents. A language model only phrases the final reply from the verified results, so it cannot add products or facts.
           </Lead>
           <MockWindow title="Score used at runtime" className="mt-8">
             <pre className="p-4 text-xs sm:text-[13px] font-mono leading-relaxed whitespace-pre-wrap text-ink">

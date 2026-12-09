@@ -271,7 +271,12 @@ class ConversationalAgent:
         # STEP 2: Constraint Extraction & Ambiguity Handling
         # -------------------------------------------------------------
         constraints = self.extract_constraints(text, session)
-        
+        # "no LEGO please" adds an exclusion; searching on that text would only find LEGO and then drop it all.
+        is_exclusion_refinement = (
+            bool(constraints['exclusions'] - set(session.get('exclusions', set())))
+            and len(text.split()) <= 5 and not constraints['is_category_switch']
+        )
+
         # Check if user message is a simple greeting or completely ambiguous
         is_greeting = any(w in t_low for w in ['hello', 'hi', 'hey', 'start', 'greetings']) and len(text.split()) <= 2
         is_vague = text.strip() in ['recommend something', 'show me items', 'what do you have', 'good options', 'i need something']
@@ -347,7 +352,7 @@ class ConversationalAgent:
 
         # For follow-ups like "Only educational ones" or "Show five options", reuse prior substantive query if message is brief
         query_text = text
-        if (is_edu_refinement or is_count_request or is_cheaper_request or is_quality_request) and len(text.split()) <= 4:
+        if ((is_edu_refinement or is_count_request or is_cheaper_request or is_quality_request) and len(text.split()) <= 4) or is_exclusion_refinement:
             if session.get('last_query'):
                 query_text = session['last_query']
 
@@ -419,7 +424,7 @@ class ConversationalAgent:
 
         # Update session memory
         session['last_recommended_items'] = verified_items
-        if not (is_edu_refinement or is_count_request or is_cheaper_request or is_quality_request):
+        if not (is_edu_refinement or is_count_request or is_cheaper_request or is_quality_request or is_exclusion_refinement):
             session['last_query'] = text
             
         memory.update_session(
