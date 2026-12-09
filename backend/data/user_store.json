@@ -119,6 +119,34 @@
           100
         ]
       }
+    },
+    "user_4ef9cebe6c": {
+      "user_id": "user_4ef9cebe6c",
+      "name": "Bindu",
+      "email": "kvamsee692@gmail.com",
+      "password_hash": "19d8b13b88dc8bfd14b0c74f8b771e979c9088e7c1c4a2fc86a3a5919c950fef",
+      "is_first_time": false,
+      "role": "Member",
+      "created_at": 1796824045.3790178,
+      "preferences": {
+        "interests": [
+          "Puzzles & Family Board Games",
+          "STEM & Learning Toys",
+          "Building & Construction Sets",
+          "Outdoor & Active Play",
+          "Vehicles & Action Playsets",
+          "Pretend Play & Dolls",
+          "Arts & Creative Crafts"
+        ],
+        "relevance_weight": 75,
+        "familiarity_weight": 60,
+        "discovery_weight": 70,
+        "priority_mode": true,
+        "price_range": [
+          0,
+          100
+        ]
+      }
     }
   },
   "email_to_id": {
@@ -126,7 +154,8 @@
     "sarah@recoza.io": "u_demo_sarah",
     "test1@recoza.io": "user_7e5aba0ad2",
     "bibinsee1@gmail.com": "user_8498f1b8b0",
-    "pbibinduamb@gmail.com": "user_ca05b15e8a"
+    "pbibinduamb@gmail.com": "user_ca05b15e8a",
+    "kvamsee692@gmail.com": "user_4ef9cebe6c"
   },
   "saved_items": {
     "u_demo_alex": [
@@ -143,7 +172,8 @@
     "user_8498f1b8b0": [],
     "user_ca05b15e8a": [
       "B079KHS5CY"
-    ]
+    ],
+    "user_4ef9cebe6c": []
   },
   "chat_sessions": {
     "u_demo_alex": [
@@ -165,6 +195,249 @@
             "text": "Found verified items in your primary interest communities with verified graph co-occurrences.",
             "timestamp": 1791524537.575171,
             "items": []
+          }
+        ]
+      },
+      {
+        "session_id": "default",
+        "title": "Recommend a lightweight lapt...",
+        "created_at": 1796822889.8020763,
+        "updated_at": 1796822889.8020763,
+        "messages": [
+          {
+            "id": "welcome",
+            "sender": "assistant",
+            "text": "Welcome back, Alex Rivera! I'm your Recoza conversational advisor. How can I guide your discovery today? You can ask for programming laptops under \u20b970,000, top-rated movies, photography gifts, board games, or tech gear.",
+            "timestamp": 1796822645103
+          },
+          {
+            "id": "u_1796822889769",
+            "sender": "user",
+            "text": "Recommend a lightweight laptop for programming under \u20b970,000",
+            "timestamp": 1796822889769
+          },
+          {
+            "id": "b_1796822889795",
+            "sender": "assistant",
+            "text": "Here are verified recommendations for **lightweight programming laptops** under INR 70,000, ranked by developer performance, screen quality, and battery life:",
+            "items": [
+              {
+                "item_id": "LAP_ASUS_ZEN14",
+                "title": "ASUS ZenBook 14 OLED Ultra-Slim Laptop (Intel Core Ultra 5 125H, 16GB LPDDR5X RAM, 512GB NVMe SSD, 14-inch 2.8K 90Hz OLED, 1.2kg, Ponder Blue)",
+                "category": "Laptops & Computers",
+                "cluster_name": "General Catalog",
+                "store": "ASUS",
+                "average_rating": 4.6,
+                "rating_number": 3820,
+                "price": 68990,
+                "price_currency": "INR",
+                "price_formatted": "\u20b968,990",
+                "specs": "Intel Core Ultra 5 125H (14-Core) | 16GB LPDDR5X | 512GB SSD | 14\" 2.8K OLED 90Hz | 1.2 kg",
+                "description": "Premium ultraportable developer notebook featuring a gorgeous 2.8K OLED display, Evo-certified AI acceleration, and 16GB RAM for smooth IDE compilation and multitasking under \u20b970,000.",
+                "image_url": "https://images.unsplash.com/photo-1588872657578-7efd1f1555ed?auto=format&fit=crop&w=800&q=80",
+                "community_id": -1,
+                "community_name": "General Catalog",
+                "popularity": 0,
+                "degree": 0,
+                "is_game": false,
+                "is_toy": true,
+                "is_building": false,
+                "is_educational": false,
+                "is_laptop": true,
+                "is_movie": false,
+                "is_photo": false,
+                "is_audio_tech": false,
+                "ranking_meta": {
+                  "comm_score": 0.5,
+                  "cf_score": 0,
+                  "verified": true,
+                  "final_score": 0.615
+                },
+                "explanation": {
+                  "item_id": "LAP_ASUS_ZEN14",
+                  "primary_reason": "Directly satisfies your request 'Recommend a lightweight laptop for programming under \u20b970,000' with lightweight developer form factor, multitasking & code compilation performance. Manufactured by ASUS with verified 4.6\u2605 satisfaction across 3,820 reviews.",
+                  "community_context": "Surfaced from 'Laptops & Computers' via Maximal Marginal Relevance (MMR) for catalog exploration.",
+                  "graph_path": "Verified across the Recoza catalog graph (0 recorded interactions, degree 0).",
+                  "matching_attributes": [
+                    "Brand: ASUS",
+                    "Rating: 4.6\u2605 (3,820 verified reviews)",
+                    "Louvain Cluster: Laptops & Computers",
+                    "Category: Lightweight Laptop / Ultrabook",
+                    "Specs: Intel Core Ultra 5 125H (14-Core) | 16GB LPDDR5X | 512GB SSD | 14\" 2.8K OLED 90Hz | 1.2 kg",
+                    "Price: \u20b968,990"
+                  ],
+                  "limitations": "Fully verified against request parameters.",
+                  "trust_badge": "Graph Verified (Ground Truth)",
+                  "average_rating": 4.6,
+                  "rating_count": 3820,
+                  "community_id": -1
+                }
+              },
+              {
+                "item_id": "LAP_ACER_SWIFT_GO",
+                "title": "Acer Swift Go 14 Ultra-Thin Laptop (Intel Core i5-13500H 12-Core, 16GB LPDDR5, 512GB SSD, 14-inch 90Hz OLED 2.8K, Intel Evo, 1.25kg, Pure Silver)",
+                "category": "Laptops & Computers",
+                "cluster_name": "General Catalog",
+                "store": "Acer",
+                "average_rating": 4.5,
+                "rating_number": 2980,
+                "price": 59990,
+                "price_currency": "INR",
+                "price_formatted": "\u20b959,990",
+                "specs": "Intel Core i5-13500H | 16GB LPDDR5 | 512GB SSD | 14\" OLED 2.8K 90Hz | Dual Thunderbolt 4 | 1.25 kg",
+                "description": "Punchy H-series 12-core processor paired with dual fan cooling, 100% DCI-P3 OLED color accuracy, and dual Thunderbolt 4 ports for docking multiple external monitors.",
+                "image_url": "https://images.unsplash.com/photo-1525547719571-a2d4ac8945e2?auto=format&fit=crop&w=800&q=80",
+                "community_id": -1,
+                "community_name": "General Catalog",
+                "popularity": 0,
+                "degree": 0,
+                "is_game": false,
+                "is_toy": true,
+                "is_building": false,
+                "is_educational": false,
+                "is_laptop": true,
+                "is_movie": false,
+                "is_photo": false,
+                "is_audio_tech": false,
+                "ranking_meta": {
+                  "comm_score": 0.5,
+                  "cf_score": 0,
+                  "verified": true,
+                  "final_score": 0.6
+                },
+                "explanation": {
+                  "item_id": "LAP_ACER_SWIFT_GO",
+                  "primary_reason": "Directly satisfies your request 'Recommend a lightweight laptop for programming under \u20b970,000' with lightweight developer form factor, multitasking & code compilation performance. Manufactured by Acer with verified 4.5\u2605 satisfaction across 2,980 reviews.",
+                  "community_context": "Surfaced from 'Laptops & Computers' via Maximal Marginal Relevance (MMR) for catalog exploration.",
+                  "graph_path": "Verified across the Recoza catalog graph (0 recorded interactions, degree 0).",
+                  "matching_attributes": [
+                    "Brand: Acer",
+                    "Rating: 4.5\u2605 (2,980 verified reviews)",
+                    "Louvain Cluster: Laptops & Computers",
+                    "Category: Lightweight Laptop / Ultrabook",
+                    "Specs: Intel Core i5-13500H | 16GB LPDDR5 | 512GB SSD | 14\" OLED 2.8K 90Hz | Dual Thunderbolt 4 | 1.25 kg",
+                    "Price: \u20b959,990"
+                  ],
+                  "limitations": "Fully verified against request parameters.",
+                  "trust_badge": "Graph Verified (Ground Truth)",
+                  "average_rating": 4.5,
+                  "rating_count": 2980,
+                  "community_id": -1
+                }
+              },
+              {
+                "item_id": "LAP_DELL_INSP14",
+                "title": "Dell Inspiron 14 5430 Laptop (13th Gen Intel Core i5-1335U, 16GB LPDDR5 RAM, 512GB NVMe SSD, 14-inch FHD+ Display, Backlit Keyboard, Platinum Silver)",
+                "category": "Laptops & Computers",
+                "cluster_name": "General Catalog",
+                "store": "Dell",
+                "average_rating": 4.5,
+                "rating_number": 3210,
+                "price": 66490,
+                "price_currency": "INR",
+                "price_formatted": "\u20b966,490",
+                "specs": "13th Gen Intel Core i5-1335U | 16GB LPDDR5 | 512GB SSD | 14\" FHD+ 16:10 | 1.5 kg",
+                "description": "Balanced, durable workhorse laptop with Dell ExpressCharge, crisp audio, full-size HDMI, and high reliability for engineering coursework and remote work.",
+                "image_url": "https://images.unsplash.com/photo-1593642702821-c8da6771f0c6?auto=format&fit=crop&w=800&q=80",
+                "community_id": -1,
+                "community_name": "General Catalog",
+                "popularity": 0,
+                "degree": 0,
+                "is_game": false,
+                "is_toy": true,
+                "is_building": false,
+                "is_educational": false,
+                "is_laptop": true,
+                "is_movie": false,
+                "is_photo": false,
+                "is_audio_tech": true,
+                "ranking_meta": {
+                  "comm_score": 0.5,
+                  "cf_score": 0,
+                  "verified": true,
+                  "final_score": 0.6
+                },
+                "explanation": {
+                  "item_id": "LAP_DELL_INSP14",
+                  "primary_reason": "Directly satisfies your request 'Recommend a lightweight laptop for programming under \u20b970,000' with lightweight developer form factor, multitasking & code compilation performance. Manufactured by Dell with verified 4.5\u2605 satisfaction across 3,210 reviews.",
+                  "community_context": "Surfaced from 'Laptops & Computers' via Maximal Marginal Relevance (MMR) for catalog exploration.",
+                  "graph_path": "Verified across the Recoza catalog graph (0 recorded interactions, degree 0).",
+                  "matching_attributes": [
+                    "Brand: Dell",
+                    "Rating: 4.5\u2605 (3,210 verified reviews)",
+                    "Louvain Cluster: Laptops & Computers",
+                    "Category: Lightweight Laptop / Ultrabook",
+                    "Specs: 13th Gen Intel Core i5-1335U | 16GB LPDDR5 | 512GB SSD | 14\" FHD+ 16:10 | 1.5 kg",
+                    "Price: \u20b966,490"
+                  ],
+                  "limitations": "Fully verified against request parameters.",
+                  "trust_badge": "Graph Verified (Ground Truth)",
+                  "average_rating": 4.5,
+                  "rating_count": 3210,
+                  "community_id": -1
+                }
+              },
+              {
+                "item_id": "LAP_MBA_M1",
+                "title": "Apple MacBook Air 13.3-inch (Apple M1 chip, 8GB Unified RAM, 256GB SSD, Retina Display, Backlit Magic Keyboard, 18hr Battery, Space Grey)",
+                "category": "Laptops & Computers",
+                "cluster_name": "General Catalog",
+                "store": "Apple",
+                "average_rating": 4.8,
+                "rating_number": 19450,
+                "price": 69990,
+                "price_currency": "INR",
+                "price_formatted": "\u20b969,990",
+                "specs": "Apple M1 8-Core CPU | 8GB Unified RAM | 256GB SSD | 1.29 kg | macOS Sonoma | 18-hr Battery",
+                "description": "Ultra-lightweight aluminum powerhouse ideal for programming, web development, and daily multitasking with silent fanless thermal design and all-day battery life.",
+                "image_url": "https://images.unsplash.com/photo-1517336714731-489689fd1ca8?auto=format&fit=crop&w=800&q=80",
+                "community_id": -1,
+                "community_name": "General Catalog",
+                "popularity": 0,
+                "degree": 0,
+                "is_game": false,
+                "is_toy": true,
+                "is_building": false,
+                "is_educational": false,
+                "is_laptop": true,
+                "is_movie": false,
+                "is_photo": false,
+                "is_audio_tech": true,
+                "ranking_meta": {
+                  "comm_score": 0.5,
+                  "cf_score": 0,
+                  "verified": true,
+                  "final_score": 0.545
+                },
+                "explanation": {
+                  "item_id": "LAP_MBA_M1",
+                  "primary_reason": "Directly satisfies your request 'Recommend a lightweight laptop for programming under \u20b970,000' with lightweight developer form factor, multitasking & code compilation performance. Manufactured by Apple with verified 4.8\u2605 satisfaction across 19,450 reviews.",
+                  "community_context": "Surfaced from 'Laptops & Computers' via Maximal Marginal Relevance (MMR) for catalog exploration.",
+                  "graph_path": "Verified across the Recoza catalog graph (0 recorded interactions, degree 0).",
+                  "matching_attributes": [
+                    "Brand: Apple",
+                    "Rating: 4.8\u2605 (19,450 verified reviews)",
+                    "Louvain Cluster: Laptops & Computers",
+                    "Category: Lightweight Laptop / Ultrabook",
+                    "Specs: Apple M1 8-Core CPU | 8GB Unified RAM | 256GB SSD | 1.29 kg | macOS Sonoma | 18-hr Battery",
+                    "Price: \u20b969,990"
+                  ],
+                  "limitations": "Fully verified against request parameters.",
+                  "trust_badge": "Graph Verified (Ground Truth)",
+                  "average_rating": 4.8,
+                  "rating_count": 19450,
+                  "community_id": -1
+                }
+              }
+            ],
+            "clarification_needed": false,
+            "suggested_replies": [
+              "Show cheaper options",
+              "I prefer higher ratings",
+              "Show something similar",
+              "Try another category"
+            ],
+            "timestamp": 1796822889795
           }
         ]
       }
@@ -1923,6 +2196,464 @@
               "Try another category"
             ],
             "timestamp": 1792034676831
+          }
+        ]
+      }
+    ],
+    "user_4ef9cebe6c": [
+      {
+        "session_id": "default",
+        "title": "I want a toy for 5 years kid",
+        "created_at": 1796824068.8594754,
+        "updated_at": 1796824082.3853726,
+        "messages": [
+          {
+            "id": "welcome",
+            "sender": "assistant",
+            "text": "Welcome back, Bindu! I'm your Recoza conversational advisor. How can I guide your discovery today? You can ask for programming laptops under \u20b970,000, top-rated movies, photography gifts, board games, or tech gear.",
+            "timestamp": 1796824057756
+          },
+          {
+            "id": "u_1796824070378",
+            "sender": "user",
+            "text": "I want a toy for 5 years kid",
+            "timestamp": 1796824070378
+          },
+          {
+            "id": "b_1796824070610",
+            "sender": "assistant",
+            "text": "Based on your request 'I want a toy for 5 years kid', here are 4 personalized recommendations with grounded explanations:",
+            "items": [
+              {
+                "item_id": "B09G7K3JWQ",
+                "title": "Hot Wheels Monster Truck 1:24 Scale 2022 Bone Shaker It All Vehicle with Giant Wheels for Kids Age 3 to 8 Years Old Great Gift Toy Trucks Large Scale",
+                "category": "Puzzles & Family Board Games",
+                "cluster_name": "Puzzles & Family Board Games",
+                "store": "Hot Wheels",
+                "average_rating": 4.8,
+                "rating_number": 17699,
+                "price": null,
+                "price_currency": "USD",
+                "price_formatted": "Price unavailable",
+                "specs": "",
+                "description": "",
+                "image_url": "https://images-na.ssl-images-amazon.com/images/P/B09G7K3JWQ.01._SX300_SCLZZZZZZZ_.jpg",
+                "community_id": 1,
+                "community_name": "Puzzles & Family Board Games",
+                "popularity": 4,
+                "degree": 65,
+                "is_game": false,
+                "is_toy": true,
+                "is_building": false,
+                "is_educational": false,
+                "is_laptop": false,
+                "is_movie": false,
+                "is_photo": false,
+                "is_audio_tech": false,
+                "ranking_meta": {
+                  "comm_score": 0.6113,
+                  "cf_score": 0,
+                  "verified": true,
+                  "final_score": 0.9839
+                },
+                "explanation": {
+                  "item_id": "B09G7K3JWQ",
+                  "primary_reason": "Directly satisfies your request 'I want a toy for 5 years kid' with age-appropriate complexity. Manufactured by Hot Wheels with verified 4.8\u2605 satisfaction across 17,699 reviews.",
+                  "community_context": "Belongs to 'Puzzles & Family Board Games', aligning with 61% of your active preference vector.",
+                  "graph_path": "Verified across the Recoza catalog graph (4 recorded interactions, degree 65).",
+                  "matching_attributes": [
+                    "Brand: Hot Wheels",
+                    "Rating: 4.8\u2605 (17,699 verified reviews)",
+                    "Louvain Cluster: Puzzles & Family Board Games",
+                    "Price: Price unavailable"
+                  ],
+                  "limitations": "Price is not provided in source metadata; availability may vary.",
+                  "trust_badge": "Graph Verified (Ground Truth)",
+                  "average_rating": 4.8,
+                  "rating_count": 17699,
+                  "community_id": 1
+                }
+              },
+              {
+                "item_id": "B09WX7CZ7B",
+                "title": "Terra by Battat - Quarter Horse Family - Miniature Toy Horse Family Figurines for Kids 3-Years-Old & Up (4 Pc)",
+                "category": "Puzzles & Family Board Games",
+                "cluster_name": "Puzzles & Family Board Games",
+                "store": "TERRA BY BATTAT",
+                "average_rating": 4.7,
+                "rating_number": 1110,
+                "price": null,
+                "price_currency": "USD",
+                "price_formatted": "Price unavailable",
+                "specs": "",
+                "description": "",
+                "image_url": "https://images-na.ssl-images-amazon.com/images/P/B09WX7CZ7B.01._SX300_SCLZZZZZZZ_.jpg",
+                "community_id": 1,
+                "community_name": "Puzzles & Family Board Games",
+                "popularity": 5,
+                "degree": 18,
+                "is_game": false,
+                "is_toy": true,
+                "is_building": false,
+                "is_educational": false,
+                "is_laptop": false,
+                "is_movie": false,
+                "is_photo": false,
+                "is_audio_tech": false,
+                "ranking_meta": {
+                  "comm_score": 0.6113,
+                  "cf_score": 0,
+                  "verified": true,
+                  "final_score": 0.9689
+                },
+                "explanation": {
+                  "item_id": "B09WX7CZ7B",
+                  "primary_reason": "Directly satisfies your request 'I want a toy for 5 years kid' with age-appropriate complexity. Manufactured by TERRA BY BATTAT with verified 4.7\u2605 satisfaction across 1,110 reviews.",
+                  "community_context": "Belongs to 'Puzzles & Family Board Games', aligning with 61% of your active preference vector.",
+                  "graph_path": "Verified across the Recoza catalog graph (5 recorded interactions, degree 18).",
+                  "matching_attributes": [
+                    "Brand: TERRA BY BATTAT",
+                    "Rating: 4.7\u2605 (1,110 verified reviews)",
+                    "Louvain Cluster: Puzzles & Family Board Games",
+                    "Price: Price unavailable"
+                  ],
+                  "limitations": "Price is not provided in source metadata; availability may vary.",
+                  "trust_badge": "Graph Verified (Ground Truth)",
+                  "average_rating": 4.7,
+                  "rating_count": 1110,
+                  "community_id": 1
+                }
+              },
+              {
+                "item_id": "B07YTXKLX2",
+                "title": "Creatable World Deluxe Character Kit Customizable Doll with Blonde Wavy Hair, 6 Pieces Doll Clothes, 3 Pairs Shoes and 2 Accessories, Creative Play for All Kids 6 Years Old and Up",
+                "category": "Arts & Creative Crafts",
+                "cluster_name": "Arts & Creative Crafts",
+                "store": "Creatable World",
+                "average_rating": 4.6,
+                "rating_number": 4487,
+                "price": null,
+                "price_currency": "USD",
+                "price_formatted": "Price unavailable",
+                "specs": "",
+                "description": "",
+                "image_url": "https://images-na.ssl-images-amazon.com/images/P/B07YTXKLX2.01._SX300_SCLZZZZZZZ_.jpg",
+                "community_id": 3,
+                "community_name": "Arts & Creative Crafts",
+                "popularity": 6,
+                "degree": 105,
+                "is_game": false,
+                "is_toy": true,
+                "is_building": false,
+                "is_educational": false,
+                "is_laptop": false,
+                "is_movie": false,
+                "is_photo": false,
+                "is_audio_tech": false,
+                "ranking_meta": {
+                  "comm_score": 0.3887,
+                  "cf_score": 0,
+                  "verified": true,
+                  "final_score": 0.7761
+                },
+                "explanation": {
+                  "item_id": "B07YTXKLX2",
+                  "primary_reason": "Directly satisfies your request 'I want a toy for 5 years kid' with age-appropriate complexity. Manufactured by Creatable World with verified 4.6\u2605 satisfaction across 4,487 reviews.",
+                  "community_context": "Belongs to 'Arts & Creative Crafts', aligning with 38% of your active preference vector.",
+                  "graph_path": "Verified across the Recoza catalog graph (6 recorded interactions, degree 105).",
+                  "matching_attributes": [
+                    "Brand: Creatable World",
+                    "Rating: 4.6\u2605 (4,487 verified reviews)",
+                    "Louvain Cluster: Arts & Creative Crafts",
+                    "Price: Price unavailable"
+                  ],
+                  "limitations": "Price is not provided in source metadata; availability may vary.",
+                  "trust_badge": "Graph Verified (Ground Truth)",
+                  "average_rating": 4.6,
+                  "rating_count": 4487,
+                  "community_id": 3
+                }
+              },
+              {
+                "item_id": "B07N9MBCQS",
+                "title": "Super Wings High Flying Jett, Airplane Toy Figure & Launcher, Fly Over 20 Feet, Toys for 3+ Years Old Boys and Girls, Best Birthday Gifts for Kids",
+                "category": "Puzzles & Family Board Games",
+                "cluster_name": "Puzzles & Family Board Games",
+                "store": "Super Wings",
+                "average_rating": 4.5,
+                "rating_number": 746,
+                "price": null,
+                "price_currency": "USD",
+                "price_formatted": "Price unavailable",
+                "specs": "",
+                "description": "",
+                "image_url": "https://images-na.ssl-images-amazon.com/images/P/B07N9MBCQS.01._SX300_SCLZZZZZZZ_.jpg",
+                "community_id": 1,
+                "community_name": "Puzzles & Family Board Games",
+                "popularity": 5,
+                "degree": 24,
+                "is_game": false,
+                "is_toy": true,
+                "is_building": false,
+                "is_educational": false,
+                "is_laptop": false,
+                "is_movie": false,
+                "is_photo": false,
+                "is_audio_tech": false,
+                "ranking_meta": {
+                  "comm_score": 0.6113,
+                  "cf_score": 0,
+                  "verified": true,
+                  "final_score": 0.9389
+                },
+                "explanation": {
+                  "item_id": "B07N9MBCQS",
+                  "primary_reason": "Directly satisfies your request 'I want a toy for 5 years kid' with age-appropriate complexity. Manufactured by Super Wings with verified 4.5\u2605 satisfaction across 746 reviews.",
+                  "community_context": "Belongs to 'Puzzles & Family Board Games', aligning with 61% of your active preference vector.",
+                  "graph_path": "Verified across the Recoza catalog graph (5 recorded interactions, degree 24).",
+                  "matching_attributes": [
+                    "Brand: Super Wings",
+                    "Rating: 4.5\u2605 (746 verified reviews)",
+                    "Louvain Cluster: Puzzles & Family Board Games",
+                    "Price: Price unavailable"
+                  ],
+                  "limitations": "Price is not provided in source metadata; availability may vary.",
+                  "trust_badge": "Graph Verified (Ground Truth)",
+                  "average_rating": 4.5,
+                  "rating_count": 746,
+                  "community_id": 1
+                }
+              }
+            ],
+            "clarification_needed": false,
+            "suggested_replies": [
+              "Show cheaper options",
+              "I prefer higher ratings",
+              "Show something similar",
+              "Try another category"
+            ],
+            "timestamp": 1796824070610
+          },
+          {
+            "id": "u_1796824083833",
+            "sender": "user",
+            "text": "Show cheaper options",
+            "timestamp": 1796824083833
+          },
+          {
+            "id": "b_1796824084057",
+            "sender": "assistant",
+            "text": "Adjusted your budget filter to **under $35.00**. Here are budget-conscious options from the catalog:",
+            "items": [
+              {
+                "item_id": "B09G7K3JWQ",
+                "title": "Hot Wheels Monster Truck 1:24 Scale 2022 Bone Shaker It All Vehicle with Giant Wheels for Kids Age 3 to 8 Years Old Great Gift Toy Trucks Large Scale",
+                "category": "Puzzles & Family Board Games",
+                "cluster_name": "Puzzles & Family Board Games",
+                "store": "Hot Wheels",
+                "average_rating": 4.8,
+                "rating_number": 17699,
+                "price": null,
+                "price_currency": "USD",
+                "price_formatted": "Price unavailable",
+                "specs": "",
+                "description": "",
+                "image_url": "https://images-na.ssl-images-amazon.com/images/P/B09G7K3JWQ.01._SX300_SCLZZZZZZZ_.jpg",
+                "community_id": 1,
+                "community_name": "Puzzles & Family Board Games",
+                "popularity": 4,
+                "degree": 65,
+                "is_game": false,
+                "is_toy": true,
+                "is_building": false,
+                "is_educational": false,
+                "is_laptop": false,
+                "is_movie": false,
+                "is_photo": false,
+                "is_audio_tech": false,
+                "ranking_meta": {
+                  "comm_score": 0.6113,
+                  "cf_score": 0,
+                  "verified": true,
+                  "final_score": 0.9839
+                },
+                "explanation": {
+                  "item_id": "B09G7K3JWQ",
+                  "primary_reason": "Directly satisfies your request 'I want a toy for 5 years kid' with age-appropriate complexity. Manufactured by Hot Wheels with verified 4.8\u2605 satisfaction across 17,699 reviews.",
+                  "community_context": "Belongs to 'Puzzles & Family Board Games', aligning with 61% of your active preference vector.",
+                  "graph_path": "Verified across the Recoza catalog graph (4 recorded interactions, degree 65).",
+                  "matching_attributes": [
+                    "Brand: Hot Wheels",
+                    "Rating: 4.8\u2605 (17,699 verified reviews)",
+                    "Louvain Cluster: Puzzles & Family Board Games",
+                    "Price: Price unavailable"
+                  ],
+                  "limitations": "Price is not provided in source metadata; availability may vary.",
+                  "trust_badge": "Graph Verified (Ground Truth)",
+                  "average_rating": 4.8,
+                  "rating_count": 17699,
+                  "community_id": 1
+                }
+              },
+              {
+                "item_id": "B09WX7CZ7B",
+                "title": "Terra by Battat - Quarter Horse Family - Miniature Toy Horse Family Figurines for Kids 3-Years-Old & Up (4 Pc)",
+                "category": "Puzzles & Family Board Games",
+                "cluster_name": "Puzzles & Family Board Games",
+                "store": "TERRA BY BATTAT",
+                "average_rating": 4.7,
+                "rating_number": 1110,
+                "price": null,
+                "price_currency": "USD",
+                "price_formatted": "Price unavailable",
+                "specs": "",
+                "description": "",
+                "image_url": "https://images-na.ssl-images-amazon.com/images/P/B09WX7CZ7B.01._SX300_SCLZZZZZZZ_.jpg",
+                "community_id": 1,
+                "community_name": "Puzzles & Family Board Games",
+                "popularity": 5,
+                "degree": 18,
+                "is_game": false,
+                "is_toy": true,
+                "is_building": false,
+                "is_educational": false,
+                "is_laptop": false,
+                "is_movie": false,
+                "is_photo": false,
+                "is_audio_tech": false,
+                "ranking_meta": {
+                  "comm_score": 0.6113,
+                  "cf_score": 0,
+                  "verified": true,
+                  "final_score": 0.9689
+                },
+                "explanation": {
+                  "item_id": "B09WX7CZ7B",
+                  "primary_reason": "Directly satisfies your request 'I want a toy for 5 years kid' with age-appropriate complexity. Manufactured by TERRA BY BATTAT with verified 4.7\u2605 satisfaction across 1,110 reviews.",
+                  "community_context": "Belongs to 'Puzzles & Family Board Games', aligning with 61% of your active preference vector.",
+                  "graph_path": "Verified across the Recoza catalog graph (5 recorded interactions, degree 18).",
+                  "matching_attributes": [
+                    "Brand: TERRA BY BATTAT",
+                    "Rating: 4.7\u2605 (1,110 verified reviews)",
+                    "Louvain Cluster: Puzzles & Family Board Games",
+                    "Price: Price unavailable"
+                  ],
+                  "limitations": "Price is not provided in source metadata; availability may vary.",
+                  "trust_badge": "Graph Verified (Ground Truth)",
+                  "average_rating": 4.7,
+                  "rating_count": 1110,
+                  "community_id": 1
+                }
+              },
+              {
+                "item_id": "B07YTXKLX2",
+                "title": "Creatable World Deluxe Character Kit Customizable Doll with Blonde Wavy Hair, 6 Pieces Doll Clothes, 3 Pairs Shoes and 2 Accessories, Creative Play for All Kids 6 Years Old and Up",
+                "category": "Arts & Creative Crafts",
+                "cluster_name": "Arts & Creative Crafts",
+                "store": "Creatable World",
+                "average_rating": 4.6,
+                "rating_number": 4487,
+                "price": null,
+                "price_currency": "USD",
+                "price_formatted": "Price unavailable",
+                "specs": "",
+                "description": "",
+                "image_url": "https://images-na.ssl-images-amazon.com/images/P/B07YTXKLX2.01._SX300_SCLZZZZZZZ_.jpg",
+                "community_id": 3,
+                "community_name": "Arts & Creative Crafts",
+                "popularity": 6,
+                "degree": 105,
+                "is_game": false,
+                "is_toy": true,
+                "is_building": false,
+                "is_educational": false,
+                "is_laptop": false,
+                "is_movie": false,
+                "is_photo": false,
+                "is_audio_tech": false,
+                "ranking_meta": {
+                  "comm_score": 0.3887,
+                  "cf_score": 0,
+                  "verified": true,
+                  "final_score": 0.7761
+                },
+                "explanation": {
+                  "item_id": "B07YTXKLX2",
+                  "primary_reason": "Directly satisfies your request 'I want a toy for 5 years kid' with age-appropriate complexity. Manufactured by Creatable World with verified 4.6\u2605 satisfaction across 4,487 reviews.",
+                  "community_context": "Belongs to 'Arts & Creative Crafts', aligning with 38% of your active preference vector.",
+                  "graph_path": "Verified across the Recoza catalog graph (6 recorded interactions, degree 105).",
+                  "matching_attributes": [
+                    "Brand: Creatable World",
+                    "Rating: 4.6\u2605 (4,487 verified reviews)",
+                    "Louvain Cluster: Arts & Creative Crafts",
+                    "Price: Price unavailable"
+                  ],
+                  "limitations": "Price is not provided in source metadata; availability may vary.",
+                  "trust_badge": "Graph Verified (Ground Truth)",
+                  "average_rating": 4.6,
+                  "rating_count": 4487,
+                  "community_id": 3
+                }
+              },
+              {
+                "item_id": "B07N9MBCQS",
+                "title": "Super Wings High Flying Jett, Airplane Toy Figure & Launcher, Fly Over 20 Feet, Toys for 3+ Years Old Boys and Girls, Best Birthday Gifts for Kids",
+                "category": "Puzzles & Family Board Games",
+                "cluster_name": "Puzzles & Family Board Games",
+                "store": "Super Wings",
+                "average_rating": 4.5,
+                "rating_number": 746,
+                "price": null,
+                "price_currency": "USD",
+                "price_formatted": "Price unavailable",
+                "specs": "",
+                "description": "",
+                "image_url": "https://images-na.ssl-images-amazon.com/images/P/B07N9MBCQS.01._SX300_SCLZZZZZZZ_.jpg",
+                "community_id": 1,
+                "community_name": "Puzzles & Family Board Games",
+                "popularity": 5,
+                "degree": 24,
+                "is_game": false,
+                "is_toy": true,
+                "is_building": false,
+                "is_educational": false,
+                "is_laptop": false,
+                "is_movie": false,
+                "is_photo": false,
+                "is_audio_tech": false,
+                "ranking_meta": {
+                  "comm_score": 0.6113,
+                  "cf_score": 0,
+                  "verified": true,
+                  "final_score": 0.9389
+                },
+                "explanation": {
+                  "item_id": "B07N9MBCQS",
+                  "primary_reason": "Directly satisfies your request 'I want a toy for 5 years kid' with age-appropriate complexity. Manufactured by Super Wings with verified 4.5\u2605 satisfaction across 746 reviews.",
+                  "community_context": "Belongs to 'Puzzles & Family Board Games', aligning with 61% of your active preference vector.",
+                  "graph_path": "Verified across the Recoza catalog graph (5 recorded interactions, degree 24).",
+                  "matching_attributes": [
+                    "Brand: Super Wings",
+                    "Rating: 4.5\u2605 (746 verified reviews)",
+                    "Louvain Cluster: Puzzles & Family Board Games",
+                    "Price: Price unavailable"
+                  ],
+                  "limitations": "Price is not provided in source metadata; availability may vary.",
+                  "trust_badge": "Graph Verified (Ground Truth)",
+                  "average_rating": 4.5,
+                  "rating_count": 746,
+                  "community_id": 1
+                }
+              }
+            ],
+            "clarification_needed": false,
+            "suggested_replies": [
+              "Show cheaper options",
+              "I prefer higher ratings",
+              "Show something similar",
+              "Try another category"
+            ],
+            "timestamp": 1796824084057
           }
         ]
       }

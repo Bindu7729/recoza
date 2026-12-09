@@ -1,12 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { Navbar } from './components/Navbar'
-import { Hero } from './components/Hero'
-import { ConversationalSection } from './components/ConversationalSection'
-import { HowItWorks } from './components/HowItWorks'
-import { WhyRecoza } from './components/WhyRecoza'
-import { ValueComparison } from './components/ValueComparison'
-import { FinalCTA } from './components/FinalCTA'
-import { Footer } from './components/Footer'
+import { Landing } from './landing/Landing'
 import { AuthPage } from './components/auth/AuthPage'
 import { PreferenceSetup } from './components/onboarding/PreferenceSetup'
 import { Dashboard } from './components/dashboard/Dashboard'
@@ -57,7 +50,9 @@ export function App() {
   }, [])
 
   // Navigation handlers
-  const handleGetStarted = async (promptText?: string) => {
+  const handleGetStarted = async (promptArg?: unknown) => {
+    // Guard: onClick handlers may pass a MouseEvent here; only a string is a prompt.
+    const promptText = typeof promptArg === 'string' ? promptArg : undefined
     if (promptText) {
       setInitialPrompt(promptText)
       if (!currentUser) {
@@ -250,124 +245,14 @@ export function App() {
     )
   }
 
-  // ── Render View 6: Complete Landing Page (Default) ──
+  // ── Render View 6: Landing Page (Default) ──
   return (
-    <div className="min-h-screen bg-[#080B10] text-[#E2E8F0] font-sans selection:bg-teal-500/30 selection:text-teal-200 relative overflow-x-hidden">
-      
-      {/* ── Single Unified Background System Across the Entire Page ── */}
-      <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
-        {/* Emerald glow top left */}
-        <div className="absolute -top-36 -left-36 w-[650px] h-[650px] rounded-full bg-emerald-500/12 blur-[150px] animate-pulse-glow" />
-        {/* Teal glow center */}
-        <div className="absolute top-1/3 left-1/3 w-[550px] h-[500px] rounded-full bg-teal-500/10 blur-[140px]" />
-        {/* Indigo glow top right */}
-        <div className="absolute top-16 right-0 w-[600px] h-[600px] rounded-full bg-indigo-600/12 blur-[160px] animate-pulse-glow" style={{ animationDelay: '3.5s' }} />
-        {/* Cyan glow bottom */}
-        <div className="absolute bottom-10 right-10 w-[650px] h-[650px] rounded-full bg-teal-400/10 blur-[170px]" />
-
-        {/* Ambient Graph Nodes and Connections Used Subtly as Decoration */}
-        <svg className="absolute inset-0 w-full h-full opacity-20" xmlns="http://www.w3.org/2000/svg">
-          <g stroke="#2DD4BF" strokeWidth="0.75" strokeOpacity="0.35">
-            <line x1="8%" y1="18%" x2="18%" y2="28%" />
-            <line x1="18%" y1="28%" x2="12%" y2="42%" />
-            <line x1="18%" y1="28%" x2="28%" y2="24%" />
-            <line x1="28%" y1="24%" x2="35%" y2="38%" />
-            <line x1="12%" y1="42%" x2="25%" y2="52%" />
-            <line x1="68%" y1="14%" x2="80%" y2="20%" />
-            <line x1="80%" y1="20%" x2="74%" y2="34%" />
-            <line x1="80%" y1="20%" x2="90%" y2="30%" />
-            <line x1="74%" y1="34%" x2="86%" y2="46%" />
-          </g>
-          <g fill="#2DD4BF">
-            <circle cx="8%" cy="18%" r="2" opacity="0.6" />
-            <circle cx="18%" cy="28%" r="3" opacity="0.8" />
-            <circle cx="12%" cy="42%" r="2.5" opacity="0.7" />
-            <circle cx="28%" cy="24%" r="2" opacity="0.5" />
-            <circle cx="35%" cy="38%" r="3" opacity="0.75" />
-            <circle cx="25%" cy="52%" r="2" opacity="0.6" />
-            <circle cx="68%" cy="14%" r="2.5" opacity="0.6" />
-            <circle cx="80%" cy="20%" r="3" opacity="0.8" />
-            <circle cx="74%" cy="34%" r="2" opacity="0.5" />
-            <circle cx="90%" cy="30%" r="2.5" opacity="0.7" />
-            <circle cx="86%" cy="46%" r="3" opacity="0.75" />
-          </g>
-        </svg>
-      </div>
-
-      {/* ── Section 1: Navbar ── */}
-      <Navbar
-        currentUser={currentUser ? {
-          username: currentUser.email || currentUser.user_id,
-          name: currentUser.name,
-          user_id: currentUser.user_id,
-          role: currentUser.role
-        } : null}
-        onOpenAuth={() => {
-          if (currentUser) {
-            setCurrentView('dashboard')
-          } else {
-            setCurrentView('auth')
-          }
-        }}
-        onGetStarted={handleGetStarted}
-        onOpenCatalog={() => setCatalogExplorerOpen(true)}
-      />
-
-      {/* ── Main Landing Page Content ── */}
-      <main className="relative z-10 flex flex-col">
-        {/* ── Section 2: Hero Section & Conversational Recommendation Preview (2-Column Desktop) ── */}
-        <Hero
-          onDiscover={(queryText) => {
-            handleGetStarted(queryText)
-          }}
-          onExploreHowItWorks={() => {
-            const el = document.getElementById('how-it-works')
-            if (el) el.scrollIntoView({ behavior: 'smooth' })
-          }}
-        />
-
-        {/* ── Section A: Personalization, Made Conversational ── */}
-        <ConversationalSection />
-
-        {/* ── Section B: How Recoza Works ── */}
-        <HowItWorks />
-
-        {/* ── Section C: Why Recoza? ── */}
-        <WhyRecoza />
-
-        {/* ── Section D: More Than a List of Results ── */}
-        <ValueComparison />
-
-        {/* ── Section E: Final Call to Action ── */}
-        <FinalCTA onDiscoverClick={handleGetStarted} />
-      </main>
-
-      {/* ── Section 7: Footer ── */}
-      <Footer />
-
-      {/* Knowledge Graph Catalog Explorer Modal */}
-      <CatalogExplorer
-        isOpen={catalogExplorerOpen}
-        onClose={() => setCatalogExplorerOpen(false)}
-        onOpenItemDetail={(item) => setSelectedItemForModal(item)}
-      />
-
-      {/* Item Detail Modal for Landing Page Catalog Explorer */}
-      {selectedItemForModal && (
-        <ItemDetailModal
-          item={selectedItemForModal}
-          isSaved={savedItemIds.has(selectedItemForModal.item_id)}
-          onToggleSave={handleModalToggleSave}
-          onClose={() => setSelectedItemForModal(null)}
-          onFeedback={handleModalFeedback}
-          onAskChat={(query) => {
-            setSelectedItemForModal(null)
-            handleGetStarted(query)
-          }}
-        />
-      )}
-
-    </div>
+    <Landing
+      signedIn={!!currentUser}
+      onSignIn={() => setCurrentView(currentUser ? 'dashboard' : 'auth')}
+      onGetStarted={() => handleGetStarted()}
+      onOpenAppWithPrompt={(prompt) => handleGetStarted(prompt)}
+    />
   )
 }
 export default App

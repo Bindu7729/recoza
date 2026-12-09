@@ -29,6 +29,7 @@ export interface Item {
   rating_number: number;
   price: number | null;
   price_formatted?: string;
+  community_name?: string;
   image_url?: string | null;
   community_id: number;
   popularity: number;
