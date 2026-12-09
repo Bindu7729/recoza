@@ -177,10 +177,14 @@ class ConversationalAgent:
 
         return constraints
 
-    def process_message(self, message: str, memory: UserMemory, session_id: str = "default", preferences: dict = None) -> dict:
+    def process_message(self, message: str, memory: UserMemory, session_id: str = "default", preferences: dict = None,
+                        refresh: bool = False) -> dict:
+        """refresh=True re-runs `message` (the session's last query) with the session's current constraints,
+        without reading new constraints or follow-up intents from the text (used after a constraint chip is removed)."""
         text = message.strip()
-        t_low = text.lower()
-        memory.add_query(text)
+        t_low = '' if refresh else text.lower()
+        if not refresh:
+            memory.add_query(text)
         session = memory.get_session(session_id)
         
         last_items = session.get('last_recommended_items', [])
@@ -270,7 +274,7 @@ class ConversationalAgent:
         # -------------------------------------------------------------
         # STEP 2: Constraint Extraction & Ambiguity Handling
         # -------------------------------------------------------------
-        constraints = self.extract_constraints(text, session)
+        constraints = self.extract_constraints('' if refresh else text, session)
         # "no LEGO please" adds an exclusion; searching on that text would only find LEGO and then drop it all.
         is_exclusion_refinement = (
             bool(constraints['exclusions'] - set(session.get('exclusions', set())))

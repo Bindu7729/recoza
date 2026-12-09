@@ -49,8 +49,11 @@ import {
   fetchChatSessions,
   fetchChatSession,
   saveChatSession,
-  deleteChatSession
+  deleteChatSession,
+  streamChat,
+  removeChatConstraint
 } from '../../api'
+import type { ChatConstraints } from '../../types'
 
 interface DashboardProps {
   user: UserProfile
@@ -75,6 +78,24 @@ const AVAILABLE_INTERESTS = [
   "Vehicles & Action Playsets",
   "Outdoor & Active Play"
 ]
+
+const DOMAIN_CHIP: Record<string, string> = {
+  toys: 'Toys', games: 'Games & puzzles', laptops: 'Laptops', movies: 'Movies', photography: 'Creator gear', audio_tech: 'Audio & tech'
+}
+
+function chipsFrom(c?: ChatConstraints): { key: string; label: string; value?: string }[] {
+  if (!c) return []
+  const chips: { key: string; label: string; value?: string }[] = []
+  if (c.domain_type) chips.push({ key: 'domain_type', label: DOMAIN_CHIP[c.domain_type] || c.domain_type })
+  if (c.category) chips.push({ key: 'category', label: c.category })
+  if (c.is_educational) chips.push({ key: 'is_educational', label: 'Educational' })
+  if (c.is_building) chips.push({ key: 'is_building', label: 'Building' })
+  if (c.max_budget) chips.push({ key: 'max_budget', label: c.max_budget >= 1000 ? `≤ ₹${Math.round(c.max_budget).toLocaleString('en-IN')}` : `≤ $${c.max_budget}` })
+  if (c.min_rating) chips.push({ key: 'min_rating', label: `★ ${c.min_rating}+` })
+  if (c.target_audience) chips.push({ key: 'target_audience', label: c.target_audience })
+  for (const ex of c.exclusions || []) chips.push({ key: 'exclusion', label: `no ${ex}`, value: ex })
+  return chips
+}
 
 const QUICK_PROMPTS = [
   "Recommend a lightweight laptop for programming under ₹70,000",
@@ -240,6 +261,40 @@ export const Dashboard: React.FC<DashboardProps> = ({
     }
   }
 
+  const persistSession = (history: ChatMessage[], title: string) => {
+    const savedId = currentSessionId
+    saveChatSession({ user_id: user.user_id, session_id: savedId, title, messages: history.map(({ streaming, ...m }) => m) })
+      .then(() => {
+        onSessionsChanged()
+        if (sessionId !== savedId) {
+          loadedSessionRef.current = savedId // already on screen; don't reload it when the URL updates
+          onSessionCreated(savedId)
+        }
+      })
+      .catch(err => console.error('Failed to save chat session:', err))
+  }
+
+  // Remove one active constraint chip and show the refreshed results.
+  const handleRemoveConstraint = async (key: string, value?: string) => {
+    if (loading) return
+    setLoading(true)
+    try {
+      const res = await removeChatConstraint({ user_id: user.user_id, session_id: currentSessionId, key, value })
+      const botMsg: ChatMessage = {
+        id: `b_${Date.now()}`, sender: 'assistant', text: res.reply, items: res.items, timestamp: Date.now(),
+        suggested_replies: res.suggested_replies, sources: res.sources, llm: res.llm,
+        constraints: res.expired ? {} : res.extracted_constraints // expired: clear the stale chips
+      }
+      const history = [...messages, botMsg]
+      setMessages(history)
+      persistSession(history, sessionTitle)
+    } catch (err) {
+      console.error('Failed to remove constraint:', err)
+    } finally {
+      setLoading(false)
+    }
+  }
+
   // Send message
   const handleSend = async (textToSend?: string) => {
     const queryText = (textToSend || input).trim()
@@ -257,62 +312,50 @@ export const Dashboard: React.FC<DashboardProps> = ({
     setMessages(updatedMessages)
     setLoading(true)
 
-    // Dynamically update title if it's the first user message
-    if (sessionTitle === 'New Recommendation Chat' || sessionTitle === 'Recommendation Chat') {
-      const summaryTitle = queryText.length > 28 ? queryText.slice(0, 28) + '...' : queryText
-      setSessionTitle(summaryTitle)
+    const isNewTitle = sessionTitle === 'New Recommendation Chat' || sessionTitle === 'Recommendation Chat'
+    const botId = `b_${Date.now()}`
+    let draft: ChatMessage = { id: botId, sender: 'assistant', text: '', timestamp: Date.now(), streaming: true }
+    let suggestedTitle = ''
+    const update = (patch: Partial<ChatMessage>) => {
+      draft = { ...draft, ...patch }
+      setMessages(prev => prev.some(m => m.id === botId) ? prev.map(m => (m.id === botId ? draft : m)) : [...prev, draft])
     }
 
     try {
-      const res = await sendChatMessage({
-        user_id: user.user_id,
-        message: queryText,
-        session_id: currentSessionId
+      // Products and evidence arrive first ('meta'), then the reply text streams in.
+      const done = await streamChat(
+        { user_id: user.user_id, message: queryText, session_id: currentSessionId },
+        {
+          meta: meta => {
+            update({
+              items: meta.items, suggested_replies: meta.suggested_replies, clarification_needed: meta.clarification_needed,
+              sources: meta.sources, llm: meta.llm, constraints: meta.extracted_constraints
+            })
+            if (meta.memory_summary) setMemoryState(meta.memory_summary)
+            if (isNewTitle && meta.title) { suggestedTitle = meta.title; setSessionTitle(meta.title) }
+          },
+          delta: text => update({ text: draft.text + text }),
+          offTopic: () => update({ items: [] })
+        }
+      )
+      update({
+        text: done.reply, llm: done.llm ?? draft.llm, streaming: false,
+        items: done.items ?? draft.items, suggested_replies: done.suggested_replies?.length ? done.suggested_replies : draft.suggested_replies
       })
 
-      const botMsg: ChatMessage = {
-        id: `b_${Date.now()}`,
-        sender: 'assistant',
-        text: res.reply,
-        items: res.items,
-        clarification_needed: res.clarification_needed,
-        suggested_replies: res.suggested_replies,
-        timestamp: Date.now()
-      }
-
-      const newHistory = [...updatedMessages, botMsg]
-      setMessages(newHistory)
-
-      if (res.memory_summary) {
-        setMemoryState(res.memory_summary)
-      }
-
-      // Persist session to backend storage
-      const finalTitle = sessionTitle === 'New Recommendation Chat'
-        ? (queryText.length > 28 ? queryText.slice(0, 28) + '...' : queryText)
+      const newHistory = [...updatedMessages, draft]
+      const finalTitle = isNewTitle
+        ? (suggestedTitle || (queryText.length > 40 ? queryText.slice(0, 40) + '…' : queryText))
         : sessionTitle
-
-      const savedId = currentSessionId
-      saveChatSession({
-        user_id: user.user_id,
-        session_id: savedId,
-        title: finalTitle,
-        messages: newHistory
-      }).then(() => {
-        onSessionsChanged()
-        if (sessionId !== savedId) {
-          loadedSessionRef.current = savedId // already on screen; don't reload it when the URL updates
-          onSessionCreated(savedId)
-        }
-      }).catch(err => console.error('Failed to save chat session:', err))
+      persistSession(newHistory, finalTitle)
 
     } catch (err) {
       setMessages(prev => [
-        ...prev,
+        ...prev.filter(m => m.id !== botId), // drop the unfinished streaming bubble
         {
           id: `err_${Date.now()}`,
           sender: 'assistant',
-          text: 'I ran into an issue connecting to the recommendation service. Please verify that the backend is active on http://localhost:8000.',
+          text: 'I could not reach the recommendation service. Check that the backend is running, then try again.',
           timestamp: Date.now()
         }
       ])
@@ -432,6 +475,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
     )
   }
 
+  // Constraint chips come from the most recent assistant turn that reported constraints.
+  const latestConstraints = [...messages].reverse().find(m => m.sender === 'assistant' && m.constraints)?.constraints
+  const activeChips = chipsFrom(latestConstraints)
+
   // Display settings (Settings → AI & recommendations / Appearance)
   const compact = user.preferences?.card_density === 'compact'
   const showExplanations = user.preferences?.show_explanations ?? true
@@ -512,14 +559,28 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   
                   {/* Bubble */}
                   <div
+                    hidden={!isUser && !!msg.streaming && !msg.text}
                     className={`inline-block p-4 sm:p-5 rounded-2xl text-xs sm:text-sm leading-relaxed ${
                       isUser
                         ? 'bg-brand-soft text-ink border border-brand/30 rounded-tr-sm font-medium'
                         : 'aurora-card text-ink border border-line rounded-tl-sm shadow-lg'
                     }`}
                   >
-                    <p className="whitespace-pre-wrap">{msg.text}</p>
+                    <p className="whitespace-pre-wrap">{msg.text.replace(/\*\*/g, '')}</p>
                   </div>
+                  {!isUser && (msg.llm || (msg.sources && msg.sources.length > 0)) && !msg.streaming && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-faint">
+                      {msg.llm && (
+                        <span title={msg.llm.used ? 'The LLM phrased this reply from the verified results below.' : 'Reply written by the rule-based pipeline.'}>
+                          {msg.llm.used ? `Written by ${msg.llm.model || 'the LLM'} from verified results` : 'Rule-based reply'}
+                        </span>
+                      )}
+                      {msg.sources && msg.sources.length > 0 && <span aria-hidden>·</span>}
+                      {msg.sources?.map(src => (
+                        <span key={src} className="rounded border border-line bg-surface px-1.5 py-0.5" title="Project knowledge passage used">{src}</span>
+                      ))}
+                    </div>
+                  )}
 
                   {/* Recommendation Cards inside Assistant Message */}
                   {!isUser && msg.items && msg.items.length > 0 && (
@@ -730,7 +791,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           })}
 
           {/* Loading Indicator */}
-          {loading && (
+          {loading && !messages.some(m => m.streaming && m.text) && (
             <div className="flex gap-3 max-w-xl mr-auto">
               <div className="w-8 h-8 rounded-xl bg-brand-soft border border-brand/30 flex items-center justify-center shrink-0 text-brand mt-1">
                 <Sparkles className="w-4 h-4 animate-spin" />
@@ -741,7 +802,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   <div className="w-1.5 h-1.5 rounded-full bg-brand typing-dot" style={{ animationDelay: '150ms' }} />
                   <div className="w-1.5 h-1.5 rounded-full bg-brand typing-dot" style={{ animationDelay: '300ms' }} />
                 </div>
-                <span>Traversing knowledge graph & applying personalized memory weights...</span>
+                <span>Ranking candidates and checking your constraints…</span>
               </div>
             </div>
           )}
@@ -751,6 +812,26 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         {/* Bottom Input Area */}
         <div className="p-4 sm:p-5 border-t border-line/70 bg-app backdrop-blur-md">
+          {/* Active constraints from the latest reply: remove one to re-run the search without it */}
+          {activeChips.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pb-3" aria-label="Active constraints">
+              <span className="text-[11px] font-semibold text-faint mr-1">Active:</span>
+              {activeChips.map(chip => (
+                <span key={chip.key + (chip.value || '')} className="inline-flex items-center gap-1 rounded-full border border-brand/30 bg-brand-soft pl-2.5 pr-1 py-0.5 text-[11px] font-medium text-brand-strong">
+                  {chip.label}
+                  <button
+                    type="button" disabled={loading}
+                    onClick={() => handleRemoveConstraint(chip.key, chip.value)}
+                    className="rounded-full p-0.5 hover:bg-brand/15 cursor-pointer disabled:opacity-50"
+                    aria-label={`Remove constraint ${chip.label}`}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
           {/* Quick Prompts Chips */}
           <div className="flex items-center gap-2 overflow-x-auto pb-3 no-scrollbar">
             {QUICK_PROMPTS.map((promptText, idx) => (

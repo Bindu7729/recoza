@@ -90,6 +90,34 @@ export interface ChatMessage {
   items?: Item[];
   clarification_needed?: boolean;
   suggested_replies?: string[];
+  /** Knowledge-base passages the reply drew on. */
+  sources?: string[];
+  /** How the reply text was produced. */
+  llm?: { used: boolean; model?: string | null; mode?: string };
+  /** Constraints active after this turn (editable chips). */
+  constraints?: ChatConstraints;
+  streaming?: boolean;
+}
+
+export interface ChatConstraints {
+  domain_type?: string | null;
+  category?: string | null;
+  is_educational?: boolean;
+  is_building?: boolean;
+  max_budget?: number | null;
+  min_rating?: number;
+  exclusions?: string[];
+  target_audience?: string | null;
+}
+
+export interface InsightsData {
+  alpha: number;
+  lambda: number;
+  counts: { interactions: number; liked: number; disliked: number; saved: number; feedback: number; queries: number };
+  history: Array<{ item_id: string; title: string; timestamp: number; weight: number; liked: boolean; disliked: boolean; community_id: number; community: string }>;
+  affinity: Array<{ community_id: number; community: string; weight: number }>;
+  feedback: FeedbackRecord[];
+  recent_queries: string[];
 }
 
 export interface FeedbackRecord {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router'
-import { Bookmark, Compass, History, LogOut, Menu, MessageSquare, Plus, Search, Settings, Trash2, X } from 'lucide-react'
+import { Bookmark, Brain, Compass, History, LogOut, Menu, MessageSquare, Plus, Search, Settings, Trash2, X } from 'lucide-react'
 import { Logo } from '../landing/Nav'
 import { deleteChatSession, fetchChatSessions, fetchSavedItems, fetchStats } from '../api'
 import type { ChatSessionSummary } from '../types'
@@ -20,6 +20,7 @@ const NAV = [
   { to: '/app/discover', label: 'Discover', icon: Compass },
   { to: '/app/saved', label: 'Saved', icon: Bookmark },
   { to: '/app/history', label: 'History', icon: History },
+  { to: '/app/insights', label: 'Insights', icon: Brain },
   { to: '/app/settings', label: 'Settings', icon: Settings },
 ] as const
 

@@ -10,7 +10,9 @@ import {
   ChatSessionDetail,
   FeedbackRecord,
   EvaluationData,
-  AccountInfo
+  AccountInfo,
+  ChatConstraints,
+  InsightsData
 } from './types'
 
 const BASE_URL = '/api'
@@ -394,4 +396,76 @@ export async function deleteAccount(): Promise<{ supabase_login_removed: boolean
   return jsonOrThrow(await apiFetch(`${BASE_URL}/user/account`, {
     method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: 'DELETE' })
   }), 'Failed to delete account')
+}
+
+
+// ----------------- CHAT STREAMING, CONSTRAINTS, INSIGHTS -----------------
+
+export type ChatMeta = {
+  items: Item[]
+  suggested_replies?: string[]
+  clarification_needed?: boolean
+  sources?: string[]
+  llm?: { used: boolean; model?: string | null; mode?: string }
+  extracted_constraints?: ChatConstraints
+  memory_summary?: UserMemory
+  title?: string
+}
+export type ChatDone = { reply: string; llm?: ChatMeta['llm']; items?: Item[]; suggested_replies?: string[] }
+
+/** POST /api/chat/stream and read its server-sent events: meta first, text deltas, then done. */
+export async function streamChat(
+  params: { user_id?: string; message: string; session_id?: string },
+  on: { meta: (m: ChatMeta) => void; delta: (text: string) => void; offTopic: () => void }
+): Promise<ChatDone> {
+  const res = await apiFetch(`${BASE_URL}/chat/stream`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ user_id: params.user_id || 'guest', message: params.message, session_id: params.session_id || 'default' })
+  })
+  if (!res.ok || !res.body) throw new Error('Failed to send chat message')
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let done: ChatDone | null = null
+  for (;;) {
+    const { value, done: finished } = await reader.read()
+    if (finished) break
+    buffer += decoder.decode(value, { stream: true })
+    let sep: number
+    while ((sep = buffer.indexOf('\n\n')) !== -1) {
+      const block = buffer.slice(0, sep)
+      buffer = buffer.slice(sep + 2)
+      const event = /^event: (.*)$/m.exec(block)?.[1]
+      const data = /^data: (.*)$/m.exec(block)?.[1]
+      if (!event || data === undefined) continue
+      const payload = JSON.parse(data)
+      if (event === 'meta') on.meta(payload)
+      else if (event === 'delta') on.delta(payload.text)
+      else if (event === 'off_topic') on.offTopic()
+      else if (event === 'done') done = payload
+    }
+  }
+  if (!done) throw new Error('The reply stream ended early')
+  return done
+}
+
+export async function removeChatConstraint(params: { user_id?: string; session_id: string; key: string; value?: string }): Promise<{
+  reply: string; items: Item[]; extracted_constraints?: ChatConstraints; sources?: string[]; llm?: ChatMeta['llm']
+  suggested_replies?: string[]; expired?: boolean
+}> {
+  return jsonOrThrow(await apiFetch(`${BASE_URL}/chat/constraints`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ user_id: params.user_id || 'guest', session_id: params.session_id, key: params.key, value: params.value })
+  }), 'Failed to update constraints')
+}
+
+export async function fetchInsights(): Promise<InsightsData> {
+  return jsonOrThrow(await apiFetch(`${BASE_URL}/user/insights`), 'Failed to load insights')
+}
+
+export async function recordInteraction(itemId: string): Promise<void> {
+  await apiFetch(`${BASE_URL}/user/interaction`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ item_id: itemId })
+  }).catch(() => {})
 }

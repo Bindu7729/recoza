@@ -3,30 +3,32 @@ Recoza FastAPI Backend Server
 Personalized Recommendation & Conversational API powered by GraphRAG-MAR.
 """
 import os
+import time
 import sys
 import json
 from fastapi import FastAPI, HTTPException, Query, Body, Depends, Header
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, EmailStr
 from typing import Optional, List, Dict, Any
 
 try:
-    from .engine.graph_engine import GraphEngine
+    from .engine.graph_engine import GraphEngine, COMMUNITY_NAMES
     from .engine.memory import UserMemory
     from .engine.ranking import RecommenderRanker, preference_weights
     from .engine.explainer import RecommendationExplainer
     from .engine.conversational_agent import ConversationalAgent
-    from .engine.assistant import KnowledgeBase, GroqAssistant, is_project_question
+    from .engine.assistant import KnowledgeBase, GroqAssistant, is_project_question, mentions_project, OFF_TOPIC_SUGGESTIONS
     from .auth import AuthStore
     from .storage import PersistentStore
     from . import config, supabase_auth
 except (ImportError, ValueError):
-    from engine.graph_engine import GraphEngine
+    from engine.graph_engine import GraphEngine, COMMUNITY_NAMES
     from engine.memory import UserMemory
     from engine.ranking import RecommenderRanker, preference_weights
     from engine.explainer import RecommendationExplainer
     from engine.conversational_agent import ConversationalAgent
-    from engine.assistant import KnowledgeBase, GroqAssistant, is_project_question
+    from engine.assistant import KnowledgeBase, GroqAssistant, is_project_question, mentions_project, OFF_TOPIC_SUGGESTIONS
     from auth import AuthStore
     from storage import PersistentStore
     import config, supabase_auth
@@ -119,6 +121,14 @@ def sanitize_preferences(prefs: Dict[str, Any]) -> Dict[str, Any]:
     except (TypeError, ValueError):
         raise HTTPException(status_code=400, detail="Invalid preference values.")
     return out
+
+def note_interaction(memory: UserMemory, item_id: str, window_s: float = 600) -> bool:
+    """Adds an interaction unless it repeats the most recent one within `window_s` (page reloads, view-then-like)."""
+    last = memory.history[-1] if memory.history else None
+    if last and last["item_id"] == item_id and time.time() - last.get("timestamp", 0) < window_s:
+        return False
+    memory.add_interaction(item_id, graph_engine.items_meta.get(item_id, {}).get("title", ""))
+    return True
 
 def memory_for(user_id: str) -> UserMemory:
     """User memory with the user's own decay factor (alpha) applied."""
@@ -265,15 +275,48 @@ def get_recommendations(req: RecommendRequest, token_uid: Optional[str] = Depend
 
 @app.post("/api/chat")
 def chat_with_assistant(req: ChatRequest, token_uid: Optional[str] = Depends(token_user_id)):
+    user_id, session_id, message = chat_inputs(req, token_uid)
+    response, kb_hits, rule_mode = run_pipeline(user_id, session_id, message)
+    if rule_mode:
+        return response
+    return assistant.respond(user_id, session_id, message, response, kb_hits)
+
+
+def chat_inputs(req: ChatRequest, token_uid: Optional[str]):
     if not req.message or not req.message.strip():
         raise HTTPException(status_code=400, detail="Message cannot be empty")
-    user_id = acting_user(req.user_id, token_uid)
-    message = req.message.strip()[:1000]
-    session_id = req.session_id or "default"
+    return acting_user(req.user_id, token_uid), req.session_id or "default", req.message.strip()[:1000]
+
+
+DOMAIN_LABELS = {"toys": "Toys", "games": "Games & puzzles", "laptops": "Laptops", "movies": "Movies",
+                 "photography": "Creator gear", "audio_tech": "Audio & tech"}
+
+def suggest_title(message: str, response: dict) -> str:
+    """Short chat title from the understood constraints, e.g. 'Laptops under ₹70,000'; falls back to the message."""
+    c = response.get("extracted_constraints") or {}
+    parts = []
+    label = c.get("category") or DOMAIN_LABELS.get(c.get("domain_type") or "")
+    if label:
+        parts.append(label)
+    budget = c.get("max_budget")
+    if budget:
+        parts.append(f"under ₹{budget:,.0f}" if budget >= 1000 else f"under ${budget:,.0f}")
+    if c.get("target_audience") and not c.get("category"):
+        parts.append(f"for {c['target_audience'].split(' & ')[0].lower()}")
+    if parts:
+        return " ".join(parts)[:60]
+    words = message.split()
+    title = " ".join(words[:7]) + ("…" if len(words) > 7 else "")
+    return (title[:1].upper() + title[1:])[:60]
+
+
+def run_pipeline(user_id: str, session_id: str, message: str, refresh: bool = False):
+    """Runs retrieval/verification/ranking for one chat turn. Returns (response, kb_hits, rule_mode);
+    rule_mode means the user chose rule-based replies, so the response is final without the LLM."""
     memory = memory_for(user_id)
     kb_hits = knowledge.search(message, k=3)
 
-    if is_project_question(message, kb_hits):
+    if not refresh and is_project_question(message, kb_hits):
         # Questions about Recoza itself: answer from the knowledge base, leave shopping constraints untouched.
         response = {
             'reply': kb_hits[0]['text'],
@@ -285,21 +328,93 @@ def chat_with_assistant(req: ChatRequest, token_uid: Optional[str] = Depends(tok
         kb_hits = knowledge.ranked_all(message, k=5)
     else:
         prefs = store.get_preferences(user_id) if store.is_registered(user_id) else None
-        response = agent.process_message(message, memory, session_id=session_id, preferences=prefs)
+        response = agent.process_message(message, memory, session_id=session_id, preferences=prefs, refresh=refresh)
         if response.get('items'):
-            # Only pass a project passage along when it clearly matches, so product replies stay focused.
-            kb_hits = [h for h in kb_hits if h['score'] >= 3.0][:1]
+            # Product replies cite the knowledge base only when the user also asked about how Recoza works.
+            kb_hits = [h for h in kb_hits if h['score'] >= 3.0][:1] if mentions_project(message) else []
         else:
             # Nothing to recommend: give the LLM the knowledge base in case this was really a project question.
             kb_hits = knowledge.ranked_all(message, k=5)
 
     persist_memory(user_id)
-    if store.is_registered(user_id) and store.get_preferences(user_id).get("ai_mode") == "rule":
-        # User chose fast rule-based replies in Settings: skip the LLM, keep the same evidence fields.
+    response["title"] = suggest_title(message, response)
+    rule_mode = (store.is_registered(user_id) and store.get_preferences(user_id).get("ai_mode") == "rule") or not assistant.enabled
+    if rule_mode:
+        # Rule-based reply (chosen in Settings, or no LLM configured): same evidence fields, no LLM call.
         response["sources"] = [h["title"] for h in kb_hits if h["score"] > 0][:3]
         response["llm"] = {"used": False, "model": None, "mode": "rule"}
+    return response, kb_hits, rule_mode
+
+
+def sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, default=list)}\n\n"
+
+
+@app.post("/api/chat/stream")
+def chat_stream(req: ChatRequest, token_uid: Optional[str] = Depends(token_user_id)):
+    """Server-sent events: 'meta' (products, constraints, sources) first, then 'delta' text chunks while
+    the LLM writes, an optional 'off_topic', and 'done' with the final cleaned reply."""
+    user_id, session_id, message = chat_inputs(req, token_uid)
+    response, kb_hits, rule_mode = run_pipeline(user_id, session_id, message)
+
+    def events():
+        if rule_mode:
+            yield sse("meta", {k: v for k, v in response.items() if k != "reply"})
+            yield sse("done", {"reply": response["reply"], "llm": response["llm"]})
+            return
+        # Send products and evidence right away; the reply text follows as the LLM writes it.
+        meta = {k: v for k, v in response.items() if k != "reply"}
+        meta["sources"] = [h["title"] for h in kb_hits if h["score"] > 0][:3]
+        meta["llm"] = {"used": True, "model": assistant.model, "streaming": True}
+        yield sse("meta", meta)
+        for step in assistant.stream(user_id, session_id, message, response, kb_hits):
+            if step[0] == "delta":
+                yield sse("delta", {"text": step[1]})
+            elif step[0] == "off_topic":
+                yield sse("off_topic", {"suggested_replies": OFF_TOPIC_SUGGESTIONS})
+            else:
+                yield sse("done", {"reply": response["reply"], "llm": response["llm"], "items": response.get("items", []),
+                                   "suggested_replies": response.get("suggested_replies", [])})
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+class ConstraintEditRequest(BaseModel):
+    user_id: Optional[str] = "guest"
+    session_id: str
+    key: str
+    value: Optional[str] = None
+
+# Chip key -> how to clear it in the session state (engine/memory.py session_states).
+CLEARABLE = {
+    "domain_type": ("domain_type", None), "category": ("category_constraint", None),
+    "is_educational": ("is_educational", False), "is_building": ("is_building", False),
+    "max_budget": ("max_budget", None), "min_rating": ("min_rating", 0.0), "target_audience": ("target_audience", None),
+}
+
+@app.post("/api/chat/constraints")
+def remove_constraint(req: ConstraintEditRequest, token_uid: Optional[str] = Depends(token_user_id)):
+    """Removes one active constraint from a chat and re-runs its last search without it."""
+    user_id = acting_user(req.user_id, token_uid)
+    memory = memory_for(user_id)
+    session = memory.get_session(req.session_id)
+    if req.key == "exclusion" and req.value:
+        session["exclusions"].discard(req.value.lower())
+    elif req.key in CLEARABLE:
+        field, empty = CLEARABLE[req.key]
+        session[field] = empty
+    else:
+        raise HTTPException(status_code=400, detail="Unknown constraint.")
+    last_query = session.get("last_query")
+    if not last_query:
+        return {"reply": "This conversation's context has expired, so there is nothing to refresh. Ask again and I'll start fresh.",
+                "items": [], "expired": True}
+    response, kb_hits, rule_mode = run_pipeline(user_id, req.session_id, last_query, refresh=True)
+    if rule_mode:
         return response
-    return assistant.respond(user_id, session_id, message, response, kb_hits)
+    note = f"(The user removed the constraint '{req.key}{': ' + req.value if req.value else ''}'. Briefly confirm and present the updated results.)"
+    return assistant.respond(user_id, req.session_id, f"{last_query} {note}", response, kb_hits)
 
 @app.post("/api/feedback")
 def submit_feedback(req: FeedbackRequest, token_uid: Optional[str] = Depends(token_user_id)):
@@ -308,6 +423,9 @@ def submit_feedback(req: FeedbackRequest, token_uid: Optional[str] = Depends(tok
     user_id = acting_user(req.user_id, token_uid)
     memory = auth_store.get_or_create_memory(user_id)
     record = memory.add_feedback(req.item_id, req.feedback_type, reason=req.reason or "", note=req.note or "")
+    if req.feedback_type in ("like", "save"):
+        # Positive feedback is an interaction too: it feeds long-term memory (decay-weighted history).
+        note_interaction(memory, req.item_id)
     
     # Enrich with item metadata for display and persistence
     item = graph_engine.get_item(req.item_id)
@@ -423,7 +541,7 @@ def record_interaction(req: InteractionRequest, token_uid: Optional[str] = Depen
     user_id = acting_user(req.user_id, token_uid)
     memory = auth_store.get_or_create_memory(user_id)
     item_title = graph_engine.items_meta[req.item_id].get('title', '')
-    memory.add_interaction(req.item_id, item_title)
+    note_interaction(memory, req.item_id)
     persist_memory(user_id)
     return {
         "success": True,
@@ -692,3 +810,46 @@ def delete_account(req: DeleteAccountRequest, user_id: str = Depends(require_use
     store.delete_user(user_id)
     auth_store.sessions.pop(user_id, None)
     return {"success": True, "supabase_login_removed": supabase_removed}
+
+
+# ----------------- INSIGHTS (memory & taste profile) -----------------
+
+@app.get("/api/user/insights")
+def get_insights(user_id: str = Depends(require_user)):
+    """What Recoza has learned about the user: weighted history, community affinity, feedback, queries."""
+    memory = memory_for(user_id)
+    prefs = store.get_preferences(user_id)
+    alpha = memory.decay_factor
+    n = len(memory.history)
+    history = []
+    # Same weighting as UserMemory.get_weighted_history: alpha^(later interactions), liked x1.5, disliked 0.
+    for idx, entry in enumerate(memory.history):
+        it = entry["item_id"]
+        w = 0.0 if it in memory.disliked_items else alpha ** (n - 1 - idx) * (1.5 if it in memory.liked_items else 1.0)
+        cid = graph_engine.item_to_comm.get(it, -1)
+        history.append({
+            "item_id": it, "title": entry.get("title") or graph_engine.items_meta.get(it, {}).get("title", it),
+            "timestamp": entry.get("timestamp"), "weight": round(w, 4),
+            "liked": it in memory.liked_items, "disliked": it in memory.disliked_items,
+            "community_id": cid, "community": COMMUNITY_NAMES.get(cid, "General Catalog"),
+        })
+    affinity = memory.get_community_affinity(graph_engine.item_to_comm)
+    feedback = store.get_user_feedback(user_id)
+    return {
+        "alpha": alpha,
+        "lambda": preference_weights(prefs).get("diversity_lambda", 0.65),
+        "counts": {
+            "interactions": n,
+            "liked": len(memory.liked_items),
+            "disliked": len(memory.disliked_items),
+            "saved": len(store.get_saved_items(user_id)),
+            "feedback": len(feedback),
+            "queries": len(memory.conversational_queries),
+        },
+        "history": history[-30:][::-1],  # newest first
+        "affinity": sorted(
+            [{"community_id": int(c), "community": COMMUNITY_NAMES.get(int(c), f"Community {c}"), "weight": w} for c, w in affinity.items()],
+            key=lambda a: a["weight"], reverse=True),
+        "feedback": feedback[-20:][::-1],
+        "recent_queries": [q["query"] for q in memory.conversational_queries[-8:]][::-1],
+    }

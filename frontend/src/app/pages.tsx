@@ -6,7 +6,8 @@ import { ItemDetail } from '../components/ItemDetail'
 import { SavedItemsView } from '../components/saved/SavedItemsView'
 import { PreferenceSetup } from '../components/onboarding/PreferenceSetup'
 import { AuthPage } from '../components/auth/AuthPage'
-import { saveUserPreferences, submitFeedback, toggleSavedItem } from '../api'
+import { recordInteraction, saveUserPreferences, submitFeedback, toggleSavedItem } from '../api'
+import { useEffect } from 'react'
 import type { Item } from '../types'
 import { useAuth } from './auth'
 import { useShell } from './AppShell'
@@ -48,6 +49,8 @@ export function ItemPage() {
   const { user } = useAuth()
   const shell = useShell()
   const navigate = useNavigate()
+  // Opening a product counts as an interaction in long-term memory (shown on the Insights page).
+  useEffect(() => { if (itemId) recordInteraction(itemId) }, [itemId])
   if (!user) return null
   return (
     <ItemDetail

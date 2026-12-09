@@ -124,6 +124,11 @@ _STRONG_PROJECT_CUES = re.compile(
 _PRICE = re.compile(r"[$₹]|\bunder \d|\bbelow \d|\bbudget\b", re.I)
 
 
+def mentions_project(message: str) -> bool:
+    """True when a message refers to how Recoza works (used to decide whether product replies cite the KB)."""
+    return bool(_STRONG_PROJECT_CUES.search(message) or _PROJECT_CUES.search(message))
+
+
 def is_project_question(message: str, kb_hits: list) -> bool:
     if not kb_hits or kb_hits[0]["score"] < 1.0:
         return False
@@ -172,8 +177,9 @@ class GroqAssistant:
     def enabled(self) -> bool:
         return bool(self.api_key)
 
-    def _complete(self, messages: list) -> str:
-        body = {"model": self.model, "messages": messages, "temperature": 0.3, "max_tokens": 1200}
+    def _open(self, messages: list, stream: bool = False):
+        """POST to Groq; on 429 waits as told (capped) and retries once. Returns the open HTTP response."""
+        body = {"model": self.model, "messages": messages, "temperature": 0.3, "max_tokens": 1200, "stream": stream}
         if "gpt-oss" in self.model:
             body["reasoning_effort"] = "low"  # reasoning model: keep thinking short so replies stay fast
         req = urllib.request.Request(
@@ -187,41 +193,96 @@ class GroqAssistant:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=20) as res:
-                data = json.loads(res.read().decode("utf-8"))
+            return urllib.request.urlopen(req, timeout=20)
         except urllib.error.HTTPError as e:
             if e.code != 429:
                 raise
-            # Rate limited: wait as told (capped) and retry once, then let the caller fall back.
             time.sleep(min(float(e.headers.get("retry-after") or 2), 4))
-            with urllib.request.urlopen(req, timeout=20) as res:
-                data = json.loads(res.read().decode("utf-8"))
+            return urllib.request.urlopen(req, timeout=20)
+
+    def _complete(self, messages: list) -> str:
+        with self._open(messages) as res:
+            data = json.loads(res.read().decode("utf-8"))
         return data["choices"][0]["message"]["content"].strip()
 
-    def respond(self, user_id: str, session_id: str, message: str, response: dict, kb_hits: list) -> dict:
-        """Rewrites response['reply'] with Groq, grounded in the response's items and kb_hits. Never raises."""
+    def _prepare(self, user_id: str, session_id: str, message: str, response: dict, kb_hits: list):
         key = (user_id or "guest", session_id or "default")
         response["sources"] = [h["title"] for h in kb_hits if h["score"] > 0][:3]
         response["llm"] = {"used": False, "model": self.model}
-        if not self.enabled:
-            return response
         messages = [{"role": "system", "content": SYSTEM_PROMPT}, *self.history[key],
                     {"role": "user", "content": f"CONTEXT\n{build_context(message, response, kb_hits)}\n\nUSER MESSAGE\n{message}"}]
+        return key, messages
+
+    def _finish(self, key, message: str, reply: str, response: dict) -> bool:
+        """Cleans the reply, applies the off-topic rule, records history. Returns True when off-topic."""
+        reply = re.sub(r"\*\*|__|^#+\s*", "", reply, flags=re.M).strip()  # plain-text UI
+        off_topic = "[OFF_TOPIC]" in reply
+        if off_topic:
+            # The pipeline still ran on an unrelated message; don't show its product cards.
+            reply = reply.replace("[OFF_TOPIC]", "").strip()
+            response["items"] = []
+            response["suggested_replies"] = OFF_TOPIC_SUGGESTIONS
+        self.history[key].extend([{"role": "user", "content": message}, {"role": "assistant", "content": reply}])
+        response["reply"] = reply
+        response["llm"]["used"] = True
+        return off_topic
+
+    def respond(self, user_id: str, session_id: str, message: str, response: dict, kb_hits: list) -> dict:
+        """Rewrites response['reply'] with Groq, grounded in the response's items and kb_hits. Never raises."""
+        key, messages = self._prepare(user_id, session_id, message, response, kb_hits)
+        if not self.enabled:
+            return response
         try:
             reply = self._complete(messages)
         except (urllib.error.URLError, TimeoutError, KeyError, ValueError) as e:
             print(f"[assistant] Groq call failed, using rule-based reply: {e}")
             return response
-        reply = re.sub(r"\*\*|__|^#+\s*", "", reply, flags=re.M)  # plain-text UI
-        if "[OFF_TOPIC]" in reply:
-            # The pipeline still ran on an unrelated message; don't show its product cards.
-            reply = reply.replace("[OFF_TOPIC]", "").strip()
-            response["items"] = []
-            response["suggested_replies"] = ["Recommend a STEM kit under $50", "How does Recoza work?", "Cooperative family board games"]
-        self.history[key].extend([{"role": "user", "content": message}, {"role": "assistant", "content": reply}])
-        response["reply"] = reply
-        response["llm"]["used"] = True
+        self._finish(key, message, reply, response)
         return response
+
+    def stream(self, user_id: str, session_id: str, message: str, response: dict, kb_hits: list):
+        """Like respond(), but yields ('delta', text) while Groq writes, ('off_topic',) when detected,
+        and finally ('done',) after response['reply'] holds the cleaned final text. Never raises."""
+        key, messages = self._prepare(user_id, session_id, message, response, kb_hits)
+        if not self.enabled:
+            yield ("done",)
+            return
+        tag, buf, decided = "[OFF_TOPIC]", "", False
+        try:
+            with self._open(messages, stream=True) as res:
+                for raw in res:
+                    line = raw.decode("utf-8").strip()
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        break
+                    chunk = (json.loads(data)["choices"][0].get("delta") or {}).get("content") or ""
+                    if not chunk:
+                        continue
+                    buf += chunk
+                    if not decided:
+                        head = buf.lstrip()
+                        if tag.startswith(head) and len(head) < len(tag):
+                            continue  # could still be the off-topic tag: hold back
+                        decided = True
+                        if head.startswith(tag):
+                            yield ("off_topic",)
+                            chunk = head[len(tag):].lstrip()
+                        else:
+                            chunk = buf
+                    if chunk:
+                        yield ("delta", chunk)
+        except (urllib.error.URLError, TimeoutError, KeyError, ValueError, OSError) as e:
+            print(f"[assistant] Groq stream failed: {e}")
+            if not buf.strip():
+                yield ("done",)  # keep the rule-based reply
+                return
+        self._finish(key, message, buf, response)
+        yield ("done",)
+
+
+OFF_TOPIC_SUGGESTIONS = ["Recommend a STEM kit under $50", "How does Recoza work?", "Cooperative family board games"]
 
 
 if __name__ == "__main__":
