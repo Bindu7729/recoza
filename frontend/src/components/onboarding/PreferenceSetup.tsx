@@ -57,53 +57,49 @@ export const PreferenceSetup: React.FC<PreferenceSetupProps> = ({ user, onComple
   }
 
   return (
-    <div className="min-h-screen bg-[#080B10] text-[#E2E8F0] font-sans flex flex-col justify-between relative overflow-hidden px-4 py-8">
+    <div className="min-h-screen bg-app text-ink font-sans flex flex-col justify-between relative overflow-hidden px-4 py-8">
       
-      {/* Ambient Aurora Glow */}
-      <div className="fixed inset-0 pointer-events-none z-0">
-        <div className="absolute top-20 left-1/3 w-[600px] h-[600px] rounded-full bg-teal-500/10 blur-[150px] animate-pulse-glow" />
-      </div>
 
       <div className="relative z-10 max-w-3xl w-full mx-auto">
         
         {/* Progress Bar & Header */}
-        <div className="flex items-center justify-between mb-8 pb-4 border-b border-white/10">
+        <div className="flex items-center justify-between mb-8 pb-4 border-b border-line">
           <div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full aurora-pill text-[10px] font-bold text-teal-300 uppercase mb-2 border border-teal-500/20">
-              <Sparkles className="w-3 h-3 text-teal-400" />
+            <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full aurora-pill text-[11px] font-bold text-brand uppercase mb-2 border border-brand/30">
+              <Sparkles className="w-3 h-3 text-brand" />
               <span>Step 1 of 1 · First-Time Personalization</span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-ink tracking-tight">
               Personalize Your Recoza Experience
             </h1>
-            <p className="text-xs sm:text-sm text-slate-400 mt-1">
+            <p className="text-xs sm:text-sm text-muted mt-1">
               Select your favorite categories and fine-tune how our graph engine recommends items for you.
             </p>
           </div>
 
           <button
             onClick={onSkip}
-            className="text-xs font-semibold text-slate-400 hover:text-white transition-colors cursor-pointer py-2 px-4 rounded-xl hover:bg-white/5"
+            className="text-xs font-semibold text-muted hover:text-ink transition-colors cursor-pointer py-2 px-4 rounded-xl hover:bg-surface"
           >
             Skip for now
           </button>
         </div>
 
         {/* Step Content Card */}
-        <div className="aurora-card rounded-[32px] p-6 sm:p-8 border border-teal-500/20 shadow-2xl space-y-8">
+        <div className="aurora-card rounded-[32px] p-6 sm:p-8 border border-brand/30 shadow-e3 space-y-8">
           
           {/* 1. Category Interests */}
           <div>
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <Layers className="w-4 h-4 text-teal-400" />
+              <h3 className="text-sm font-bold text-ink flex items-center gap-2">
+                <Layers className="w-4 h-4 text-brand" />
                 <span>What are you most interested in exploring?</span>
               </h3>
-              <span className="text-[11px] text-teal-300 font-mono">
+              <span className="text-[11px] text-brand font-mono">
                 {selectedInterests.length} selected
               </span>
             </div>
-            <p className="text-xs text-slate-400 mb-4">
+            <p className="text-xs text-muted mb-4">
               Grounds your initial dynamic memory vector in corresponding knowledge graph communities:
             </p>
 
@@ -117,21 +113,21 @@ export const PreferenceSetup: React.FC<PreferenceSetupProps> = ({ user, onComple
                     onClick={() => toggleInterest(item.id)}
                     className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex items-start justify-between gap-3 ${
                       isSelected
-                        ? 'bg-teal-500/15 border-teal-400/50 shadow-sm shadow-teal-500/10'
-                        : 'bg-white/5 border-white/5 hover:border-teal-500/30'
+                        ? 'bg-brand-soft/70 border-brand/30 shadow-sm shadow-e1'
+                        : 'bg-surface border-line/70 hover:border-brand/30'
                     }`}
                   >
                     <div>
-                      <span className={`text-xs font-bold block ${isSelected ? 'text-teal-200' : 'text-white'}`}>
+                      <span className={`text-xs font-bold block ${isSelected ? 'text-brand-strong' : 'text-ink'}`}>
                         {item.label}
                       </span>
-                      <span className="text-[11px] text-slate-400 leading-snug block mt-0.5">
+                      <span className="text-[11px] text-muted leading-snug block mt-0.5">
                         {item.desc}
                       </span>
                     </div>
 
                     <div className={`w-5 h-5 rounded-lg flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
-                      isSelected ? 'bg-teal-400 text-slate-950 font-bold' : 'border border-slate-600'
+                      isSelected ? 'bg-brand text-white font-bold' : 'border border-line'
                     }`}>
                       {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                     </div>
@@ -142,21 +138,21 @@ export const PreferenceSetup: React.FC<PreferenceSetupProps> = ({ user, onComple
           </div>
 
           {/* 2. Priority Sliders */}
-          <div className="pt-6 border-t border-white/10">
-            <h3 className="text-sm font-bold text-white mb-2 flex items-center gap-2">
-              <Sliders className="w-4 h-4 text-teal-400" />
+          <div className="pt-6 border-t border-line">
+            <h3 className="text-sm font-bold text-ink mb-2 flex items-center gap-2">
+              <Sliders className="w-4 h-4 text-brand" />
               <span>Discovery & Ranking Priorities</span>
             </h3>
-            <p className="text-xs text-slate-400 mb-5">
+            <p className="text-xs text-muted mb-5">
               Control the balance between high relevance, familiar brands, and serendipitous discovery:
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
               {/* Relevance */}
-              <div className="p-4 rounded-2xl bg-white/5 border border-white/5">
-                <div className="flex justify-between text-xs font-medium text-slate-300 mb-1.5">
+              <div className="p-4 rounded-2xl bg-surface border border-line/70">
+                <div className="flex justify-between text-xs font-medium text-muted mb-1.5">
                   <span>Personal Relevance</span>
-                  <span className="text-teal-400 font-mono font-bold text-xs">{relevanceWeight}%</span>
+                  <span className="text-brand font-mono font-bold text-xs">{relevanceWeight}%</span>
                 </div>
                 <input
                   type="range"
@@ -164,18 +160,18 @@ export const PreferenceSetup: React.FC<PreferenceSetupProps> = ({ user, onComple
                   max="100"
                   value={relevanceWeight}
                   onChange={e => setRelevanceWeight(Number(e.target.value))}
-                  className="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer"
+                  className="w-full h-1.5 bg-line rounded-lg appearance-none cursor-pointer"
                 />
-                <span className="text-[10px] text-slate-500 mt-2 block leading-tight">
+                <span className="text-[11px] text-faint mt-2 block leading-tight">
                   Weight past interactions
                 </span>
               </div>
 
               {/* Familiarity */}
-              <div className="p-4 rounded-2xl bg-white/5 border border-white/5">
-                <div className="flex justify-between text-xs font-medium text-slate-300 mb-1.5">
+              <div className="p-4 rounded-2xl bg-surface border border-line/70">
+                <div className="flex justify-between text-xs font-medium text-muted mb-1.5">
                   <span>Something Familiar</span>
-                  <span className="text-teal-400 font-mono font-bold text-xs">{familiarityWeight}%</span>
+                  <span className="text-brand font-mono font-bold text-xs">{familiarityWeight}%</span>
                 </div>
                 <input
                   type="range"
@@ -183,18 +179,18 @@ export const PreferenceSetup: React.FC<PreferenceSetupProps> = ({ user, onComple
                   max="100"
                   value={familiarityWeight}
                   onChange={e => setFamiliarityWeight(Number(e.target.value))}
-                  className="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer"
+                  className="w-full h-1.5 bg-line rounded-lg appearance-none cursor-pointer"
                 />
-                <span className="text-[10px] text-slate-500 mt-2 block leading-tight">
+                <span className="text-[11px] text-faint mt-2 block leading-tight">
                   Prioritize known brands
                 </span>
               </div>
 
               {/* Discovery */}
-              <div className="p-4 rounded-2xl bg-white/5 border border-white/5">
-                <div className="flex justify-between text-xs font-medium text-slate-300 mb-1.5">
+              <div className="p-4 rounded-2xl bg-surface border border-line/70">
+                <div className="flex justify-between text-xs font-medium text-muted mb-1.5">
                   <span>New Discoveries</span>
-                  <span className="text-teal-400 font-mono font-bold text-xs">{discoveryWeight}%</span>
+                  <span className="text-brand font-mono font-bold text-xs">{discoveryWeight}%</span>
                 </div>
                 <input
                   type="range"
@@ -202,9 +198,9 @@ export const PreferenceSetup: React.FC<PreferenceSetupProps> = ({ user, onComple
                   max="100"
                   value={discoveryWeight}
                   onChange={e => setDiscoveryWeight(Number(e.target.value))}
-                  className="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer"
+                  className="w-full h-1.5 bg-line rounded-lg appearance-none cursor-pointer"
                 />
-                <span className="text-[10px] text-slate-500 mt-2 block leading-tight">
+                <span className="text-[11px] text-faint mt-2 block leading-tight">
                   MMR graph diversity
                 </span>
               </div>
@@ -212,14 +208,14 @@ export const PreferenceSetup: React.FC<PreferenceSetupProps> = ({ user, onComple
           </div>
 
           {/* 3. Target Budget */}
-          <div className="pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="pt-6 border-t border-line flex flex-col sm:flex-row items-center justify-between gap-4">
             <div>
-              <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
-                <DollarSign className="w-3.5 h-3.5 text-teal-400" />
+              <h4 className="text-xs font-bold text-ink flex items-center gap-1.5">
+                <DollarSign className="w-3.5 h-3.5 text-brand" />
                 <span>Preferred Maximum Price:</span>
-                <span className="text-teal-300 font-mono text-sm font-extrabold ml-1">${maxPrice}</span>
+                <span className="text-brand font-mono text-sm font-extrabold ml-1">${maxPrice}</span>
               </h4>
-              <p className="text-[11px] text-slate-400 mt-0.5">Filter items to align with your desired budget.</p>
+              <p className="text-[11px] text-muted mt-0.5">Filter items to align with your desired budget.</p>
             </div>
 
             <div className="w-full sm:w-64">
@@ -230,17 +226,17 @@ export const PreferenceSetup: React.FC<PreferenceSetupProps> = ({ user, onComple
                 step="5"
                 value={maxPrice}
                 onChange={e => setMaxPrice(Number(e.target.value))}
-                className="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer"
+                className="w-full h-1.5 bg-line rounded-lg appearance-none cursor-pointer"
               />
             </div>
           </div>
 
           {/* Action Button */}
-          <div className="pt-4 border-t border-white/10 flex items-center justify-end gap-3">
+          <div className="pt-4 border-t border-line flex items-center justify-end gap-3">
             <button
               type="button"
               onClick={onSkip}
-              className="text-xs font-semibold text-slate-400 hover:text-white transition-colors cursor-pointer px-4 py-2.5 rounded-full"
+              className="text-xs font-semibold text-muted hover:text-ink transition-colors cursor-pointer px-4 py-2.5 rounded-full"
             >
               Skip
             </button>
@@ -249,7 +245,7 @@ export const PreferenceSetup: React.FC<PreferenceSetupProps> = ({ user, onComple
               type="button"
               onClick={handleSave}
               disabled={saving}
-              className="aurora-btn-glow px-6 py-2.5 rounded-full text-xs sm:text-sm font-bold text-white transition-all hover:scale-105 active:scale-100 cursor-pointer flex items-center gap-2"
+              className="aurora-btn-glow px-6 py-2.5 rounded-full text-xs sm:text-sm font-bold text-ink transition-all hover:scale-105 active:scale-100 cursor-pointer flex items-center gap-2"
             >
               {saving ? (
                 <>
@@ -269,7 +265,7 @@ export const PreferenceSetup: React.FC<PreferenceSetupProps> = ({ user, onComple
 
       </div>
 
-      <div className="relative z-10 text-center text-[11px] text-slate-500 mt-8">
+      <div className="relative z-10 text-center text-[11px] text-faint mt-8">
         <span>You can always update your preferences later from your dashboard.</span>
       </div>
 

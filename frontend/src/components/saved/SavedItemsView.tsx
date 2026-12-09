@@ -102,33 +102,29 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
   )
 
   return (
-    <div className="min-h-screen bg-[#080B10] text-[#E2E8F0] font-sans relative overflow-x-hidden p-4 sm:p-8">
+    <div className="min-h-screen bg-app text-ink font-sans relative overflow-x-hidden p-4 sm:p-8">
       
-      {/* Background glow */}
-      <div className="fixed inset-0 pointer-events-none z-0">
-        <div className="absolute top-20 right-1/4 w-[600px] h-[600px] rounded-full bg-teal-500/10 blur-[160px]" />
-      </div>
 
       <div className="relative z-10 max-w-5xl mx-auto space-y-6">
         
         {/* Navigation & Tab Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-line">
           <button
             onClick={onBack}
-            className="inline-flex items-center gap-2 text-xs font-semibold text-slate-400 hover:text-white transition-colors cursor-pointer py-2 px-3 rounded-xl hover:bg-white/5 w-fit"
+            className="inline-flex items-center gap-2 text-xs font-semibold text-muted hover:text-ink transition-colors cursor-pointer py-2 px-3 rounded-xl hover:bg-surface w-fit"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back to Recommender</span>
           </button>
 
           {/* Tab Switcher */}
-          <div className="flex p-1 rounded-2xl bg-white/5 border border-white/10 w-fit">
+          <div className="flex p-1 rounded-2xl bg-surface border border-line w-fit">
             <button
               onClick={() => setActiveTab('saved')}
               className={`px-4 py-1.5 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
                 activeTab === 'saved'
-                  ? 'bg-teal-500/20 text-teal-300 border border-teal-400/40 shadow-sm'
-                  : 'text-slate-400 hover:text-white'
+                  ? 'bg-brand-soft text-brand border border-brand/30 shadow-sm'
+                  : 'text-muted hover:text-ink'
               }`}
             >
               <Bookmark className="w-3.5 h-3.5" />
@@ -138,8 +134,8 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
               onClick={() => setActiveTab('history')}
               className={`px-4 py-1.5 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
                 activeTab === 'history'
-                  ? 'bg-teal-500/20 text-teal-300 border border-teal-400/40 shadow-sm'
-                  : 'text-slate-400 hover:text-white'
+                  ? 'bg-brand-soft text-brand border border-brand/30 shadow-sm'
+                  : 'text-muted hover:text-ink'
               }`}
             >
               <MessageSquare className="w-3.5 h-3.5" />
@@ -149,8 +145,8 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
               onClick={() => setActiveTab('feedback')}
               className={`px-4 py-1.5 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
                 activeTab === 'feedback'
-                  ? 'bg-teal-500/20 text-teal-300 border border-teal-400/40 shadow-sm'
-                  : 'text-slate-400 hover:text-white'
+                  ? 'bg-brand-soft text-brand border border-brand/30 shadow-sm'
+                  : 'text-muted hover:text-ink'
               }`}
             >
               <ThumbsUp className="w-3.5 h-3.5" />
@@ -162,14 +158,14 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
         {/* Header Title */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-ink tracking-tight">
               {activeTab === 'saved'
                 ? 'Your Saved Recommendations'
                 : activeTab === 'history'
                 ? 'Conversation History'
                 : 'Observable Feedback & Preference Memory'}
             </h1>
-            <p className="text-xs sm:text-sm text-slate-400 mt-1">
+            <p className="text-xs sm:text-sm text-muted mt-1">
               {activeTab === 'saved'
                 ? 'Items you bookmarked during conversational discovery sessions with GraphRAG.'
                 : activeTab === 'history'
@@ -180,13 +176,13 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
 
           {activeTab === 'saved' && savedItems.length > 0 && (
             <div className="relative w-full sm:w-64">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder="Filter saved items..."
-                className="w-full bg-white/5 border border-white/10 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-teal-400/50"
+                className="w-full bg-surface border border-line rounded-xl pl-8 pr-3 py-1.5 text-xs text-ink placeholder-faint focus:outline-none focus:border-brand/30"
               />
             </div>
           )}
@@ -197,19 +193,19 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
           <div>
             {loading ? (
               <div className="py-20 text-center">
-                <RefreshCw className="w-6 h-6 text-teal-400 animate-spin mx-auto mb-2" />
-                <p className="text-xs text-slate-400">Loading saved items...</p>
+                <RefreshCw className="w-6 h-6 text-brand animate-spin mx-auto mb-2" />
+                <p className="text-xs text-muted">Loading saved items...</p>
               </div>
             ) : filteredItems.length === 0 ? (
-              <div className="aurora-card rounded-3xl p-12 text-center border border-white/10 max-w-lg mx-auto">
-                <Bookmark className="w-10 h-10 text-teal-400/50 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-white mb-1">No Saved Items Found</h3>
-                <p className="text-xs text-slate-400 leading-relaxed mb-6">
+              <div className="aurora-card rounded-3xl p-12 text-center border border-line max-w-lg mx-auto">
+                <Bookmark className="w-10 h-10 text-brand/50 mx-auto mb-3" />
+                <h3 className="text-base font-bold text-ink mb-1">No Saved Items Found</h3>
+                <p className="text-xs text-muted leading-relaxed mb-6">
                   When you discover interesting products in chat recommendations, click the bookmark icon to save them here for easy reference.
                 </p>
                 <button
                   onClick={onBack}
-                  className="aurora-btn-glow px-5 py-2.5 rounded-full text-xs font-bold text-white transition-all hover:scale-105 cursor-pointer"
+                  className="aurora-btn-glow px-5 py-2.5 rounded-full text-xs font-bold text-ink transition-all hover:scale-105 cursor-pointer"
                 >
                   Start Discovering Items
                 </button>
@@ -222,11 +218,11 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
                     <div
                       key={item.item_id}
                       onClick={() => onOpenItemDetail(item)}
-                      className="p-5 rounded-3xl aurora-card border border-white/10 hover:border-teal-500/40 transition-all cursor-pointer flex flex-col justify-between group shadow-lg"
+                      className="p-5 rounded-3xl aurora-card border border-line hover:border-brand/30 transition-all cursor-pointer flex flex-col justify-between group shadow-lg"
                     >
                       <div>
                         {/* Image Container */}
-                        <div className="relative w-full h-36 mb-3 rounded-2xl overflow-hidden bg-slate-900/90 border border-white/5 flex items-center justify-center p-2">
+                        <div className="relative w-full h-36 mb-3 rounded-2xl overflow-hidden bg-surface border border-line/70 flex items-center justify-center p-2">
                           {item.image_url ? (
                             <img
                               src={item.image_url}
@@ -242,26 +238,26 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
                           ) : null}
                           <div
                             style={{ display: item.image_url ? 'none' : 'flex' }}
-                            className="flex-col items-center justify-center text-slate-500 gap-1 text-center"
+                            className="flex-col items-center justify-center text-faint gap-1 text-center"
                           >
-                            <Layers className="w-6 h-6 text-teal-400/40" />
-                            <span className="text-[10px] text-slate-400">Image unavailable</span>
+                            <Layers className="w-6 h-6 text-brand/40" />
+                            <span className="text-[11px] text-muted">Image unavailable</span>
                           </div>
-                          <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded text-[9px] font-mono bg-black/80 text-teal-300 border border-teal-500/20 backdrop-blur-sm">
+                          <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded text-[11px] font-mono bg-ink/40 text-brand border border-brand/30 backdrop-blur-sm">
                             ASIN: {item.item_id}
                           </span>
                         </div>
 
                         {/* Top Category Badge & Remove Button */}
                         <div className="flex items-center justify-between gap-2 mb-2">
-                          <span className="text-[10px] font-bold text-teal-300 bg-teal-500/15 border border-teal-500/30 px-2.5 py-0.5 rounded-full truncate max-w-[75%]">
+                          <span className="text-[11px] font-bold text-brand bg-brand-soft/70 border border-brand/30 px-2.5 py-0.5 rounded-full truncate max-w-[75%]">
                             {item.category}
                           </span>
                           
                           <button
                             type="button"
                             onClick={e => handleRemoveSaved(e, item)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                            className="p-1.5 rounded-lg text-muted hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
                             title="Remove from saved"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -269,27 +265,27 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
                         </div>
 
                         {/* Title */}
-                        <h4 className="text-xs sm:text-sm font-bold text-white group-hover:text-teal-200 transition-colors line-clamp-2 leading-snug mb-2">
+                        <h4 className="text-xs sm:text-sm font-bold text-ink group-hover:text-brand-strong transition-colors line-clamp-2 leading-snug mb-2">
                           {item.title}
                         </h4>
 
                         {/* Store & Rating */}
-                        <div className="flex items-center justify-between text-xs text-slate-400 mb-3">
+                        <div className="flex items-center justify-between text-xs text-muted mb-3">
                           <span className="truncate max-w-[60%]">{item.store || 'Verified Catalog Store'}</span>
-                          <div className="flex items-center gap-1 text-amber-400 shrink-0">
+                          <div className="flex items-center gap-1 text-amber-700 shrink-0">
                             <Star className="w-3.5 h-3.5 fill-current" />
-                            <span className="font-bold text-slate-200">{item.average_rating || 4.8}</span>
+                            <span className="font-bold text-ink">{item.average_rating || 4.8}</span>
                           </div>
                         </div>
 
                         {/* Price */}
-                        <div className={`text-base font-bold font-mono mb-4 ${displayPrice === 'Price unavailable' ? 'text-slate-400 text-xs italic' : 'text-teal-300'}`}>
+                        <div className={`text-base font-bold font-mono mb-4 ${displayPrice === 'Price unavailable' ? 'text-muted text-xs italic' : 'text-brand'}`}>
                           {displayPrice}
                         </div>
                       </div>
 
                       {/* Footer Info */}
-                      <div className="pt-3 border-t border-white/5 flex items-center justify-between text-[11px] text-teal-300 font-semibold">
+                      <div className="pt-3 border-t border-line/70 flex items-center justify-between text-[11px] text-brand font-semibold">
                         <span>View Graph Details</span>
                         <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
                       </div>
@@ -306,15 +302,15 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
         {activeTab === 'history' && (
           <div>
             {chatSessions.length === 0 ? (
-              <div className="aurora-card rounded-3xl p-12 text-center border border-white/10 max-w-lg mx-auto">
-                <MessageSquare className="w-10 h-10 text-teal-400/50 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-white mb-1">No Past Conversations</h3>
-                <p className="text-xs text-slate-400 leading-relaxed mb-6">
+              <div className="aurora-card rounded-3xl p-12 text-center border border-line max-w-lg mx-auto">
+                <MessageSquare className="w-10 h-10 text-brand/50 mx-auto mb-3" />
+                <h3 className="text-base font-bold text-ink mb-1">No Past Conversations</h3>
+                <p className="text-xs text-muted leading-relaxed mb-6">
                   Your chat conversations are automatically saved so you can revisit recommendations anytime.
                 </p>
                 <button
                   onClick={onBack}
-                  className="aurora-btn-glow px-5 py-2.5 rounded-full text-xs font-bold text-white transition-all hover:scale-105 cursor-pointer"
+                  className="aurora-btn-glow px-5 py-2.5 rounded-full text-xs font-bold text-ink transition-all hover:scale-105 cursor-pointer"
                 >
                   Start a New Chat
                 </button>
@@ -325,17 +321,17 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
                   <div
                     key={sess.session_id}
                     onClick={() => onResumeChat(sess.session_id)}
-                    className="p-5 rounded-2xl aurora-card border border-white/10 hover:border-teal-500/40 transition-all cursor-pointer flex items-center justify-between group"
+                    className="p-5 rounded-2xl aurora-card border border-line hover:border-brand/30 transition-all cursor-pointer flex items-center justify-between group"
                   >
                     <div className="flex items-center gap-4 overflow-hidden">
-                      <div className="w-10 h-10 rounded-xl bg-teal-500/15 border border-teal-500/30 flex items-center justify-center text-teal-300 shrink-0">
+                      <div className="w-10 h-10 rounded-xl bg-brand-soft/70 border border-brand/30 flex items-center justify-center text-brand shrink-0">
                         <MessageSquare className="w-5 h-5" />
                       </div>
                       <div className="truncate">
-                        <h4 className="text-sm font-bold text-white group-hover:text-teal-200 transition-colors truncate">
+                        <h4 className="text-sm font-bold text-ink group-hover:text-brand-strong transition-colors truncate">
                           {sess.title}
                         </h4>
-                        <div className="flex items-center gap-3 text-[11px] text-slate-400 mt-1">
+                        <div className="flex items-center gap-3 text-[11px] text-muted mt-1">
                           <span>{sess.message_count} messages</span>
                           <span>•</span>
                           <span>{new Date(sess.updated_at).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}</span>
@@ -347,13 +343,13 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
                       <button
                         type="button"
                         onClick={e => handleDeleteSession(e, sess.session_id)}
-                        className="p-2 rounded-xl text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                        className="p-2 rounded-xl text-faint hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
                         title="Delete session"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
 
-                      <div className="aurora-btn-glow px-4 py-2 rounded-xl text-xs font-bold text-white hidden sm:flex items-center gap-1.5 transition-transform group-hover:scale-105">
+                      <div className="aurora-btn-glow px-4 py-2 rounded-xl text-xs font-bold text-ink hidden sm:flex items-center gap-1.5 transition-transform group-hover:scale-105">
                         <span>Resume</span>
                         <ChevronRight className="w-3.5 h-3.5" />
                       </div>
@@ -371,35 +367,35 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
           <div className="space-y-6">
             {/* Stat Counters */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="p-4 rounded-2xl bg-white/5 border border-white/5">
-                <span className="text-[10px] text-slate-400 uppercase tracking-wider block mb-1">Total Actions</span>
-                <span className="text-xl font-bold font-mono text-white">{feedbackStats.total}</span>
+              <div className="p-4 rounded-2xl bg-surface border border-line/70">
+                <span className="text-[11px] text-muted uppercase tracking-wider block mb-1">Total Actions</span>
+                <span className="text-xl font-bold font-mono text-ink">{feedbackStats.total}</span>
               </div>
-              <div className="p-4 rounded-2xl bg-teal-500/10 border border-teal-500/20">
-                <span className="text-[10px] text-teal-300 uppercase tracking-wider block mb-1">Liked (+50% Boost)</span>
-                <span className="text-xl font-bold font-mono text-teal-300">{feedbackStats.liked}</span>
+              <div className="p-4 rounded-2xl bg-brand-soft/70 border border-brand/30">
+                <span className="text-[11px] text-brand uppercase tracking-wider block mb-1">Liked (+50% Boost)</span>
+                <span className="text-xl font-bold font-mono text-brand">{feedbackStats.liked}</span>
               </div>
-              <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/20">
-                <span className="text-[10px] text-rose-300 uppercase tracking-wider block mb-1">Disliked (Filtered)</span>
-                <span className="text-xl font-bold font-mono text-rose-300">{feedbackStats.disliked}</span>
+              <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200">
+                <span className="text-[11px] text-rose-700 uppercase tracking-wider block mb-1">Disliked (Filtered)</span>
+                <span className="text-xl font-bold font-mono text-rose-700">{feedbackStats.disliked}</span>
               </div>
-              <div className="p-4 rounded-2xl bg-cyan-500/10 border border-cyan-500/20">
-                <span className="text-[10px] text-cyan-300 uppercase tracking-wider block mb-1">Recency Decay (α)</span>
-                <span className="text-xl font-bold font-mono text-cyan-300">0.85</span>
+              <div className="p-4 rounded-2xl bg-brand-soft/70 border border-brand/30">
+                <span className="text-[11px] text-brand uppercase tracking-wider block mb-1">Recency Decay (α)</span>
+                <span className="text-xl font-bold font-mono text-brand">0.85</span>
               </div>
             </div>
 
             {/* Feedback List */}
             {feedbackHistory.length === 0 ? (
-              <div className="aurora-card rounded-3xl p-12 text-center border border-white/10 max-w-lg mx-auto">
-                <ThumbsUp className="w-10 h-10 text-teal-400/50 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-white mb-1">No Feedback Recorded Yet</h3>
-                <p className="text-xs text-slate-400 leading-relaxed mb-6">
+              <div className="aurora-card rounded-3xl p-12 text-center border border-line max-w-lg mx-auto">
+                <ThumbsUp className="w-10 h-10 text-brand/50 mx-auto mb-3" />
+                <h3 className="text-base font-bold text-ink mb-1">No Feedback Recorded Yet</h3>
+                <p className="text-xs text-muted leading-relaxed mb-6">
                   Like or dislike recommendations in chat to train your dynamic preference memory and inspect your logged feedback here.
                 </p>
                 <button
                   onClick={onBack}
-                  className="aurora-btn-glow px-5 py-2.5 rounded-full text-xs font-bold text-white transition-all hover:scale-105 cursor-pointer"
+                  className="aurora-btn-glow px-5 py-2.5 rounded-full text-xs font-bold text-ink transition-all hover:scale-105 cursor-pointer"
                 >
                   Start Exploring & Providing Feedback
                 </button>
@@ -411,15 +407,15 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
                   return (
                     <div
                       key={idx}
-                      className="p-4 sm:p-5 rounded-2xl aurora-card border border-white/10 hover:border-teal-500/30 transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
+                      className="p-4 sm:p-5 rounded-2xl aurora-card border border-line hover:border-brand/30 transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
                     >
                       <div className="flex items-center gap-3.5 overflow-hidden">
                         {/* Type Icon */}
                         <div
                           className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
                             isLike
-                              ? 'bg-teal-500/20 text-teal-300 border border-teal-500/30'
-                              : 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                              ? 'bg-brand-soft text-brand border border-brand/30'
+                              : 'bg-rose-100 text-rose-700 border border-rose-200'
                           }`}
                         >
                           {isLike ? <ThumbsUp className="w-5 h-5" /> : <ThumbsDown className="w-5 h-5" />}
@@ -428,38 +424,38 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
                         <div className="overflow-hidden">
                           <div className="flex items-center gap-2 mb-1 flex-wrap">
                             <span
-                              className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                              className={`text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
                                 isLike
-                                  ? 'bg-teal-500/20 text-teal-300 border border-teal-500/30'
-                                  : 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                                  ? 'bg-brand-soft text-brand border border-brand/30'
+                                  : 'bg-rose-100 text-rose-700 border border-rose-200'
                               }`}
                             >
                               {fb.type.toUpperCase()}
                             </span>
                             {fb.reason && (
-                              <span className="text-[10px] font-medium text-amber-300 bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 rounded-full">
+                              <span className="text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
                                 Reason: {fb.reason.replace(/_/g, ' ')}
                               </span>
                             )}
-                            <span className="text-[10px] text-slate-500 font-mono">
+                            <span className="text-[11px] text-faint font-mono">
                               Cluster #{fb.community_id}
                             </span>
                           </div>
 
-                          <h4 className="text-xs sm:text-sm font-bold text-white truncate max-w-lg">
+                          <h4 className="text-xs sm:text-sm font-bold text-ink truncate max-w-lg">
                             {fb.title || `Item ${fb.item_id}`}
                           </h4>
 
                           {fb.note && (
-                            <p className="text-[11px] text-slate-400 italic mt-0.5">
+                            <p className="text-[11px] text-muted italic mt-0.5">
                               "{fb.note}"
                             </p>
                           )}
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-3 text-[11px] text-slate-400 shrink-0 self-end sm:self-center font-mono">
-                        <Clock className="w-3.5 h-3.5 text-slate-500" />
+                      <div className="flex items-center gap-3 text-[11px] text-muted shrink-0 self-end sm:self-center font-mono">
+                        <Clock className="w-3.5 h-3.5 text-faint" />
                         <span>{new Date(fb.timestamp * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
                       </div>
                     </div>
