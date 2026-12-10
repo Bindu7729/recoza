@@ -7,6 +7,7 @@ import {
 } from './app/pages'
 import { SettingsLayout } from './app/settings/SettingsLayout'
 import { InsightsPage } from './app/InsightsPage'
+import { HistoryPage } from './app/HistoryPage'
 import { DangerSection, ProfileSection, SecuritySection } from './app/settings/AccountSections'
 import {
   AppearanceSection, AssistantSection, PersonalizationSection, PrivacySection, ResearchSection,
@@ -45,7 +46,8 @@ export function App() {
             <Route path="discover" element={<DiscoverPage />} />
             <Route path="items/:itemId" element={<ItemPage />} />
             <Route path="saved" element={<SavedPage tab="saved" />} />
-            <Route path="history" element={<SavedPage tab="history" />} />
+            <Route path="history" element={<HistoryPage />} />
+            <Route path="history/:sessionId" element={<HistoryPage />} />
             <Route path="feedback" element={<SavedPage tab="feedback" />} />
             <Route path="insights" element={<InsightsPage />} />
             <Route path="research" element={<Navigate to="/app/settings/research" replace />} />

@@ -1,70 +1,102 @@
-import { ArrowRight, ChevronDown } from 'lucide-react'
-import { Logo } from './Nav'
-import { Eyebrow, H2, Section, btnPrimary, btnSecondary } from './ui'
+import { ArrowRight, ArrowUp, Plus } from 'lucide-react'
+import { buttonClass, Marked, Reveal, SpinSticker } from './motion'
 
 const FAQ = [
-  ['Does it use a large language model?', 'Only to write the chat reply and, for products outside the catalog, to search the web. Retrieval, verification, ranking and explanations of catalog items are deterministic Python; the LLM (served by Groq) is told to mention nothing beyond the verified results. If it is unavailable, the rule-based reply is shown instead.'],
-  ['What if I ask for something the catalog does not have?', 'Recoza will not show unrelated items. It searches the web and lists real products with prices and a link to the source page. Those results are labelled "From the web": they are not graph-verified or personalised, and you can turn web search off in Settings.'],
-  ['Where does the data come from?', 'The core is the Amazon Reviews Toys & Games dataset: 2,399 products and 9,514 interactions. A small curated set of laptops, movies, creator gear and audio products (27 items) shows that the pipeline works across domains.'],
-  ['What is the community graph?', 'Products are linked when the same users interacted with both. Louvain community detection splits that graph into 14 communities (modularity Q = 0.2306), and 63,745 edges are kept at runtime.'],
-  ['How is this different from CG-MAR?', 'CG-MAR proposed community-graph retrieval with specialised agents. GraphRAG-MAR adds conversational constraint extraction, short-term and long-term memory with recency decay, hard constraint checks, community-aware diversity and field-level explanations.'],
-  ['Does it remember me?', 'Signed-in users keep preferences and saved items. Conversation constraints live only in the current session. Guests and this demo use temporary memory.'],
-  ['What does it not do yet?', 'Explanations have not been rated by people, the offline benchmark has not been re-run independently, and items without a price cannot be checked against a budget.'],
+  ['Is it a chatbot that makes things up?',
+    'No. Finding, checking and ranking products is plain code over the catalog graph. A language model only writes the reply, and it is told to mention nothing beyond the verified results.'],
+  ['Where do the products come from?',
+    'The core is the Amazon Reviews Toys & Games dataset: 2,399 products and 9,514 reviews. A small curated set of laptops, movies, creator gear and audio shows the same pipeline in other domains.'],
+  ['What if I ask for something it does not carry?',
+    'It will not show you unrelated items. It searches the web instead and lists real products with prices and a link to the source page, checked and clearly labelled as web results.'],
+  ['How is this different from the CG‑MAR paper?',
+    'It keeps CG‑MAR’s community graph and adds conversation, short- and long-term memory, hard constraint checks, community-aware variety and field-level explanations.'],
+  ['What does it remember about me?',
+    'Your likes, dislikes and history, weighted towards the recent. Conversation constraints last only for that chat. You can export or reset all of it in Settings.'],
+  ['What does it not do yet?',
+    'Explanations have not been rated by people, the benchmark has not been independently re-run, and products without a price cannot be checked against a budget.'],
 ] as const
 
+const wrap = 'mx-auto w-full max-w-[1180px] px-4 md:px-8'
+
+/** Questions (StudyHub FAQ): title on the left, hairline rows that open in place on the right. */
 export function Faq() {
   return (
-    <Section id="faq">
-      <div className="grid lg:grid-cols-[1fr_1.6fr] gap-10">
-        <div>
-          <Eyebrow>Questions</Eyebrow>
-          <H2>Questions people ask first</H2>
-        </div>
-        <div className="divide-y divide-line border-y border-line">
-          {FAQ.map(([q, a]) => (
-            <details key={q} className="group py-1">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 font-medium text-ink [&::-webkit-details-marker]:hidden focus-visible:outline-2 focus-visible:outline-brand rounded">
-                {q}
-                <ChevronDown className="size-4 text-faint transition-transform duration-200 group-open:rotate-180 shrink-0" aria-hidden />
-              </summary>
-              <p className="pb-5 text-muted leading-relaxed max-w-prose">{a}</p>
-            </details>
+    <section id="faq" aria-labelledby="faq-h" className={`${wrap} grid scroll-mt-20 gap-10 py-24 md:py-28 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]`}>
+      <Reveal>
+        <p className="eyebrow">05 / Questions</p>
+        <h2 id="faq-h" className="display mt-3 text-[48px] md:text-[64px]">Questions</h2>
+        <p className="mt-4 max-w-[34ch] text-[16px] leading-relaxed text-body">What people ask before they trust a recommendation.</p>
+      </Reveal>
+      <Reveal delay={0.08}>
+        <ul className="border-b border-hair">
+          {FAQ.map(([q, a], i) => (
+            <li key={q} className="border-t border-hair">
+              <details className="group" open={i === 0}>
+                <summary className="flex cursor-pointer list-none items-start justify-between gap-6 py-5 [&::-webkit-details-marker]:hidden">
+                  <span className="text-[18px] font-semibold leading-snug">{q}</span>
+                  <Plus aria-hidden className="mt-0.5 size-5 shrink-0 text-accent transition-transform duration-200 group-open:rotate-45" />
+                </summary>
+                <p className="max-w-[60ch] pb-6 pr-10 text-[16px] leading-relaxed text-body">{a}</p>
+              </details>
+            </li>
           ))}
-        </div>
-      </div>
-    </Section>
+        </ul>
+      </Reveal>
+    </section>
   )
 }
 
-export function Cta({ onGetStarted, onTry }: { onGetStarted: () => void; onTry: () => void }) {
+/** Closing (StudyHub): handwritten note, huge Anton line with the swept-in word, one rust action, a spinning sticker. */
+export function Cta({ onGetStarted }: { onGetStarted: () => void }) {
   return (
-    <Section tone="soft">
-      <div className="text-center">
-        <H2 className="mx-auto max-w-2xl">Ask for something. Then ask why.</H2>
-        <p className="mx-auto mt-4 max-w-xl text-lg text-muted">Create an account to keep your preferences, or try it as a guest first.</p>
-        <div className="mt-8 flex flex-wrap justify-center gap-3">
-          <button onClick={() => onGetStarted()} className={btnPrimary}>Get started <ArrowRight className="size-4" aria-hidden /></button>
-          <button onClick={onTry} className={btnSecondary}>Try the demo</button>
-        </div>
+    <section aria-labelledby="cta-h" className="border-t-[2.4px] border-line">
+      <div className={`${wrap} grid items-end gap-10 py-24 md:py-32 lg:grid-cols-[1fr_auto]`}>
+        <Reveal>
+          <p className="note -rotate-1">go on, ask it something</p>
+          <h2 id="cta-h" className="display mt-3 text-[56px] md:text-[88px]">
+            Ask for something.
+            <br />
+            Then ask <Marked>why.</Marked>
+          </h2>
+          <p className="mt-6 max-w-[48ch] text-[17px] leading-relaxed text-body">
+            Make an account to keep your preferences, saved products and conversations.
+          </p>
+          <button onClick={onGetStarted} className={`${buttonClass('accent', 'lg')} mt-8`}>
+            Create your free account <ArrowRight className="size-5" aria-hidden />
+          </button>
+        </Reveal>
+        <button onClick={onGetStarted} aria-label="Create your free account" className="no-press hidden cursor-pointer justify-self-end lg:block">
+          <SpinSticker text="ASK WHY · ASK WHY · ASK WHY · " />
+        </button>
       </div>
-    </Section>
+    </section>
   )
 }
 
+/** Footer: the project line and the source, then StudyHub's mono bar. */
 export function Footer() {
   return (
-    <footer className="border-t border-line">
-      <div className="mx-auto max-w-6xl px-5 sm:px-8 py-12 flex flex-col sm:flex-row gap-6 sm:items-center justify-between">
-        <div>
-          <Logo />
-          <p className="mt-2 text-sm text-faint max-w-sm">GraphRAG-MAR: an explainable conversational multi-agent recommender using dynamic community graphs.</p>
+    <footer className="border-t-[1.5px] border-hair">
+      <div className={`${wrap} flex flex-wrap items-end justify-between gap-6 py-10`}>
+        <div className="max-w-[52ch]">
+          <p className="display text-[26px]">Recoza</p>
+          <p className="mt-2 text-[15px] leading-relaxed text-body">GraphRAG-MAR, an explainable conversational recommender. Final-year B.Tech CSE project.</p>
         </div>
-        <ul className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted">
-          <li><a href="#how" className="hover:text-ink">How it works</a></li>
-          <li><a href="#why" className="hover:text-ink">Explainability</a></li>
-          <li><a href="#evidence" className="hover:text-ink">Evidence</a></li>
-          <li><a href="https://doi.org/10.1109/ACCESS.2026.3709706" target="_blank" rel="noreferrer" className="hover:text-ink">CG-MAR paper</a></li>
-        </ul>
+        <a href="https://github.com/Bindu7729/recoza" target="_blank" rel="noopener noreferrer" className={buttonClass('secondary')}>
+          Source on GitHub <ArrowRight className="size-4" aria-hidden />
+        </a>
+      </div>
+      <div className="border-t-[1.5px] border-hair">
+        <div className={`${wrap} flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-6 font-mono text-[12px] uppercase tracking-wider text-mute`}>
+          <span>© 2026 Recoza</span>
+          <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-2">
+            <a href="#how" className="hover:text-ink">How it works</a>
+            <a href="#evidence" className="hover:text-ink">Evidence</a>
+            <a href="https://doi.org/10.1109/ACCESS.2026.3709706" target="_blank" rel="noopener noreferrer" className="hover:text-ink">The CG-MAR paper</a>
+            <a href="#top" className="inline-flex items-center gap-1 hover:text-ink">Back to top <ArrowUp className="size-3.5" aria-hidden /></a>
+          </nav>
+        </div>
+        <p className={`${wrap} pb-6 text-[12px] text-mute`}>Product photos from Amazon listings in the Amazon Reviews dataset. Type: Anton, Inter, Barlow Condensed and Caveat.</p>
       </div>
     </footer>
   )

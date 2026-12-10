@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* ── Recoza "paper" design tokens (landing page) ── */
+/* ── Recoza app tokens (cream + teal); the landing page uses Paper & Ink below ── */
 @theme {
   --font-display: 'Bricolage Grotesque', system-ui, sans-serif;
   --font-sans: 'Instrument Sans', system-ui, -apple-system, sans-serif;
@@ -28,26 +28,124 @@
   --shadow-e3: 0 2px 4px #402e140f, 0 12px 32px -6px #402e1429, 0 24px 64px -12px #402e1424;
 }
 
-.paper-grid {
-  background-image:
-    linear-gradient(to right, color-mix(in oklab, var(--color-ink) 5%, transparent) 1px, transparent 1px),
-    linear-gradient(to bottom, color-mix(in oklab, var(--color-ink) 5%, transparent) 1px, transparent 1px);
-  background-size: 40px 40px;
-  mask-image: radial-gradient(ellipse at 50% 30%, #000 30%, transparent 75%);
+/* ── Paper & Ink (StudyHub / vamsee.tech / Mimo family) ──────────────
+   Landing only for now: every token lives on `.landing`, so the app screens keep the
+   cream + teal theme above. `ink`, `line` and the fonts are re-pointed inside `.landing`;
+   `line` there is the 2.4px outline colour, `hair` the 1px divider. */
+.landing {
+  --paper: #f5efe6;
+  --paper-2: #ece3d4;
+  --card: #fbf8f2;
+  --card-2: #efe7da;
+  --hard: #191614;
+  --dots: rgb(25 22 20 / 0.09);
+  --accent: #c8603a;
+  --accent-ink: #a34a28; /* rust text under 18px: 5.2:1 on paper (plain rust is 3.5:1) */
+  --note: #2f6f6a;
+  --gold: #e3a72f;
+  --night: #151311;
+  --body: rgb(25 22 20 / 0.78);
+  --mute: rgb(25 22 20 / 0.62);
+  --hair: rgb(25 22 20 / 0.14);
+  --color-ink: #191614;
+  --color-line: #191614;
+  --font-sans: 'Inter', system-ui, sans-serif;
+  --font-display: 'Anton', Impact, sans-serif;
+
+  background-color: var(--paper);
+  background-image: radial-gradient(var(--dots) 1.1px, transparent 1.5px);
+  background-size: 22px 22px;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  overflow-x: clip;
+}
+.landing ::selection { background: var(--accent); color: var(--paper); }
+.landing :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.landing :where(button, a, [role="button"]) { transition: scale 140ms cubic-bezier(.2, 0, 0, 1); }
+.landing :where(button, a, [role="button"]):not(:disabled, .no-press):active { scale: .97; }
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-paper-2: var(--paper-2);
+  --color-card: var(--card);
+  --color-card-2: var(--card-2);
+  --color-body: var(--body);
+  --color-mute: var(--mute);
+  --color-hair: var(--hair);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-note: var(--note);
+  --color-gold: var(--gold);
+  --color-night: var(--night);
+  --font-cond: 'Barlow Condensed', 'Inter', sans-serif;
+  --font-hand: 'Caveat', cursive;
 }
 
-.reveal {
-  opacity: 0;
-  transform: translateY(16px);
-  transition: opacity .6s var(--ease-out-strong), transform .6s var(--ease-out-strong);
+/* outlined object with a hard offset shadow */
+.brut {
+  border: 2.4px solid var(--color-line);
+  box-shadow: 4px 5px 0 var(--hard);
+  transition: transform .18s ease, box-shadow .18s ease;
 }
-.reveal.is-in { opacity: 1; transform: none; }
+.brut-hover:hover { transform: translate(-2px, -2px); box-shadow: 6px 7px 0 var(--hard); }
+.brut-hover:active { transform: translate(3px, 4px); box-shadow: 1px 1px 0 var(--hard); }
+
+/* condensed label: sentence case on the landing page (StudyHub does the same) */
+.label-cond { font-family: var(--font-cond); font-weight: 700; letter-spacing: .01em; }
+
+/* Anton ships one weight: never faux-bold it */
+.display {
+  font-family: var(--font-display);
+  font-weight: 400 !important;
+  text-transform: uppercase;
+  letter-spacing: -.02em;
+  line-height: .95;
+}
+
+/* rust block behind one headline word (max one per title) */
+.hl {
+  display: inline-block;
+  background: var(--accent);
+  color: var(--paper);
+  border-radius: .16em;
+  padding: .08em .16em .04em;
+  line-height: 1;
+  transform: rotate(-1.5deg);
+}
+
+/* handwritten margin note: max one per screen */
+.note { font-family: var(--font-hand); color: var(--note); font-size: 1.35rem; line-height: 1.2; }
+
+/* mono section index: "01 / THE PROBLEM" */
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--accent-ink);
+}
+
+/* reveal on scroll (landing/motion.tsx): only below-the-fold elements get the -wait class */
+.reveal-wait { opacity: 0; translate: 0 28px; transition: opacity .7s cubic-bezier(.6, 0, .3, 1), translate .7s cubic-bezier(.6, 0, .3, 1); }
+.reveal-wait.reveal-in { opacity: 1; translate: 0 0; }
+.mark-block { transition: scale .55s cubic-bezier(.6, 0, .3, 1); }
+.mark-wait { scale: 0 1; }
+.mark-wait.reveal-in { scale: 1 1; }
+
+/* rotated ink strip that scrolls forever, paused on hover */
+.ticker-track { animation: ticker 36s linear infinite; }
+.ticker:hover .ticker-track { animation-play-state: paused; }
+@keyframes ticker { to { transform: translateX(-50%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  /* landing animations all loop (ticker, sticker spin, loading pulse): stop them; a 1ms loop would only jitter */
+  .landing *, .landing *::before, .landing *::after { animation: none !important; transition-duration: 1ms !important; }
+}
 
 @keyframes typing-dot { 0%, 80%, 100% { opacity: .25 } 40% { opacity: 1 } }
 .typing-dot { animation: typing-dot 1.2s infinite; }
 
 @media (prefers-reduced-motion: reduce) {
-  .reveal { opacity: 1; transform: none; transition: none; }
   .typing-dot { animation: none; }
   html { scroll-behavior: auto !important; }
 }

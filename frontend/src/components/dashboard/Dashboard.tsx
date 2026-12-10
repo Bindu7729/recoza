@@ -352,6 +352,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         ? (suggestedTitle || (queryText.length > 40 ? queryText.slice(0, 40) + '…' : queryText))
         : sessionTitle
       persistSession(newHistory, finalTitle)
+      window.dispatchEvent(new Event('recoza:activity')) // Insights refreshes immediately
 
     } catch (err) {
       setMessages(prev => [
@@ -590,7 +591,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   )}
 
                   {!isUser && msg.web_results && msg.web_results.length > 0 && (
-                    <WebResults results={msg.web_results} sources={msg.web_sources} />
+                    <WebResults results={msg.web_results} sources={msg.web_sources} verify={!msg.streaming} />
                   )}
 
                   {/* Recommendation Cards inside Assistant Message */}

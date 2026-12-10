@@ -220,6 +220,7 @@ class RecommenderRanker:
         # If strict constraints returned no items, DO NOT substitute with random popular items!
         # Return empty list so the system gracefully informs the user.
         if not valid_candidates:
+            self.last_stats = {"retrieved": len(candidate_pool), "verified": 0, "shortlisted": 0, "chosen": 0}
             return []
 
         # 3. Score Candidates
@@ -291,6 +292,10 @@ class RecommenderRanker:
 
         # 4. Maximal Marginal Relevance (MMR) Diversity Re-Ranking with Strict ASIN Deduplication
         sorted_cands = sorted(valid_candidates, key=lambda x: scores[x], reverse=True)
+        # Real counts for each stage, shown on the landing page ("how it works" bar).
+        # ponytail: stored on the shared ranker, so concurrent requests can overwrite each other; it is display-only.
+        self.last_stats = {"retrieved": len(candidate_pool), "verified": len(valid_candidates),
+                           "shortlisted": min(30, len(sorted_cands))}
         
         selected = []
         selected_asins = set()
@@ -331,6 +336,8 @@ class RecommenderRanker:
                     break
 
         # Package verified output
+        if getattr(self, "last_stats", None) is not None:
+            self.last_stats["chosen"] = len(selected)
         results = []
         for it in selected:
             item_obj = self.engine.get_item(it)

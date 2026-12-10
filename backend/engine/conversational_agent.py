@@ -483,6 +483,7 @@ class ConversationalAgent:
             'items': verified_items,
             'clarification_needed': False,
             'suggested_replies': suggested,
+            'pipeline_stats': dict(getattr(self.ranker, 'last_stats', None) or {}),
             'extracted_constraints': {
                 'domain_type': domain_type,
                 'category': cat_name,

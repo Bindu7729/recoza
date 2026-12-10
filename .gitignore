@@ -44,3 +44,6 @@ lerna-debug.log*
 *.sw?
 .DS_Store
 Thumbs.db
+
+# Design inspector output
+.taste-skill/

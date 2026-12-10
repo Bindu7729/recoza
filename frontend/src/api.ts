@@ -475,3 +475,24 @@ export async function recordInteraction(itemId: string): Promise<void> {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ item_id: itemId })
   }).catch(() => {})
 }
+
+// ----------------- LINK VERIFICATION -----------------
+
+export type LinkCheck = {
+  url: string
+  host: string
+  status: 'verified' | 'reachable' | 'blocked' | 'broken' | 'unsafe'
+  site_type: 'official' | 'retailer' | 'review' | 'other'
+  https: boolean
+  http_status: number | null
+  title: string
+  final_url: string
+}
+
+/** Server fetches each link (safely) and reports whether it loads and mentions the product. */
+export async function verifyLinks(links: { url: string; name: string; brand: string }[]): Promise<LinkCheck[]> {
+  const res = await jsonOrThrow<{ results: LinkCheck[] }>(await apiFetch(`${BASE_URL}/web/verify`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ links })
+  }), 'Failed to check links')
+  return res.results
+}

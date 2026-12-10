@@ -19,7 +19,7 @@ try:
     from .engine.ranking import RecommenderRanker, preference_weights
     from .engine.explainer import RecommendationExplainer
     from .engine.conversational_agent import ConversationalAgent
-    from .engine import web_search
+    from .engine import web_search, link_check
     from .engine.assistant import KnowledgeBase, GroqAssistant, is_project_question, mentions_project, OFF_TOPIC_SUGGESTIONS
     from .auth import AuthStore
     from .storage import PersistentStore
@@ -30,7 +30,7 @@ except (ImportError, ValueError):
     from engine.ranking import RecommenderRanker, preference_weights
     from engine.explainer import RecommendationExplainer
     from engine.conversational_agent import ConversationalAgent
-    from engine import web_search
+    from engine import web_search, link_check
     from engine.assistant import KnowledgeBase, GroqAssistant, is_project_question, mentions_project, OFF_TOPIC_SUGGESTIONS
     from auth import AuthStore
     from storage import PersistentStore
@@ -232,6 +232,8 @@ class ChatRequest(BaseModel):
     user_id: Optional[str] = "guest"
     message: str
     session_id: Optional[str] = "default"
+    # Landing-page widgets only need the products: skip the LLM (and web search) to save quota and time.
+    skip_llm: bool = False
 
 class FeedbackRequest(BaseModel):
     user_id: Optional[str] = "guest"
@@ -360,17 +362,43 @@ def chat_with_assistant(req: ChatRequest, request: Request, token_uid: Optional[
         raise HTTPException(status_code=429, detail="The demo is busy. Please wait a minute, or sign in.")
     user_id, session_id, message = chat_inputs(req, token_uid)
     response, kb_hits, rule_mode = run_pipeline(user_id, session_id, message)
+    if req.skip_llm:
+        return {**response, "needs_web": False}
     if response.get("needs_web"):
-        return web_response(user_id, session_id, message, response)
-    if rule_mode:
-        return response
-    return assistant.respond(user_id, session_id, message, response, kb_hits)
+        final = web_response(user_id, session_id, message, response)
+    elif rule_mode:
+        final = response
+    else:
+        final = assistant.respond(user_id, session_id, message, response, kb_hits)
+    record_turn(user_id, session_id, message, final)
+    return final
 
 
 CATALOG_SCOPE = ("That isn't in the Recoza catalog, which covers toys and games (2,399 items) plus a small set of "
                  "laptops, movies, creator gear and audio products.")
 
 WEB_SUGGESTIONS = ["Show cheaper alternatives", "Compare the top two", "Recommend a STEM kit under $50"]
+
+
+def record_turn(user_id: str, session_id: str, message: str, final: dict) -> None:
+    """Saves the exchange to the user's chat history and search log on the server (signed-in users only)."""
+    if not store.is_registered(user_id):
+        return
+    mode = final.get("mode") or ("project" if final.get("project_question") else "catalog" if final.get("items") else "none")
+    now = time.time()
+    store.add_search_event(user_id, {
+        "query": message[:300], "mode": mode, "session_id": session_id, "timestamp": now,
+        "results": len(final.get("items") or final.get("web_results") or []),
+    })
+    user_msg = {"id": f"u_{int(now * 1000)}", "sender": "user", "text": message, "timestamp": int(now * 1000)}
+    assistant_msg = {
+        "id": f"b_{int(now * 1000)}", "sender": "assistant", "text": final.get("reply", ""), "timestamp": int(now * 1000),
+        "items": final.get("items") or [], "suggested_replies": final.get("suggested_replies") or [],
+        "sources": final.get("sources") or [], "llm": final.get("llm"), "mode": final.get("mode"),
+        "constraints": final.get("extracted_constraints"),
+        "web_results": final.get("web_results") or [], "web_sources": final.get("web_sources") or [],
+    }
+    store.append_chat_turn(user_id, session_id, final.get("title") or message[:40], user_msg, assistant_msg)
 
 
 def web_response(user_id: str, session_id: str, message: str, base: dict) -> dict:
@@ -503,10 +531,12 @@ def chat_stream(req: ChatRequest, token_uid: str = Depends(require_user)):
         if response.get("needs_web"):
             yield sse("status", {"text": "Not in the catalog. Searching the web…"})
             web = web_response(user_id, session_id, message, response)
+            record_turn(user_id, session_id, message, web)
             yield sse("meta", {k: v for k, v in web.items() if k != "reply"})
             yield sse("done", {"reply": web["reply"], "llm": web["llm"], "items": [], "suggested_replies": web["suggested_replies"]})
             return
         if rule_mode:
+            record_turn(user_id, session_id, message, response)
             yield sse("meta", {k: v for k, v in response.items() if k != "reply"})
             yield sse("done", {"reply": response["reply"], "llm": response["llm"]})
             return
@@ -521,6 +551,7 @@ def chat_stream(req: ChatRequest, token_uid: str = Depends(require_user)):
             elif step[0] == "off_topic":
                 yield sse("off_topic", {"suggested_replies": OFF_TOPIC_SUGGESTIONS})
             else:
+                record_turn(user_id, session_id, message, response)
                 yield sse("done", {"reply": response["reply"], "llm": response["llm"], "items": response.get("items", []),
                                    "suggested_replies": response.get("suggested_replies", [])})
 
@@ -994,6 +1025,7 @@ def get_insights(user_id: str = Depends(require_user)):
         })
     affinity = memory.get_community_affinity(graph_engine.item_to_comm)
     feedback = store.get_user_feedback(user_id)
+    search_log = store.get_search_log(user_id)
     return {
         "alpha": alpha,
         "lambda": preference_weights(prefs).get("diversity_lambda", 0.65),
@@ -1011,4 +1043,24 @@ def get_insights(user_id: str = Depends(require_user)):
             key=lambda a: a["weight"], reverse=True),
         "feedback": feedback[-20:][::-1],
         "recent_queries": [q["query"] for q in memory.conversational_queries[-8:]][::-1],
+        "activity": {
+            "total": len(search_log),
+            "by_mode": {m: sum(1 for e in search_log if e.get("mode") == m) for m in ("catalog", "web", "project", "none")},
+            "recent": search_log[-15:][::-1],
+        },
+        "generated_at": time.time(),
     }
+
+
+# ----------------- LINK VERIFICATION (web results) -----------------
+
+class VerifyLinksRequest(BaseModel):
+    links: List[Dict[str, str]]
+
+@app.post("/api/web/verify")
+def verify_links(req: VerifyLinksRequest, user_id: str = Depends(require_user)):
+    """Fetches each web-result link (safely) and reports whether it loads and mentions the product."""
+    if not limiter.hit(f"verify:{user_id}", 30, 60):
+        raise HTTPException(status_code=429, detail="Too many link checks. Please wait a minute.")
+    links = [l for l in req.links if isinstance(l, dict) and l.get("url")][:12]
+    return {"results": link_check.check_links(links)}

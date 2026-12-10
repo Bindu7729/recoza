@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { ThumbsDown, ThumbsUp } from 'lucide-react'
+import { Globe, MessageSquare, Search, ThumbsDown, ThumbsUp } from 'lucide-react'
 import { fetchInsights } from '../api'
 import type { InsightsData } from '../types'
 
 const timeAgo = (ts?: number) => {
   if (!ts) return ''
   const s = Date.now() / 1000 - ts
+  if (s < 45) return 'just now'
   if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min ago`
   if (s < 86400) return `${Math.round(s / 3600)} h ago`
   return `${Math.round(s / 86400)} d ago`
@@ -39,9 +40,27 @@ function Bar({ label, value, max, display, tone = 'brand', note }: { label: stri
 export function InsightsPage() {
   const [data, setData] = useState<InsightsData | null>(null)
   const [error, setError] = useState('')
-  useEffect(() => { fetchInsights().then(setData).catch(e => setError(e.message)) }, [])
+  const [, tick] = useState(0)
 
-  if (error) return <p className="mx-auto max-w-5xl px-5 sm:px-8 py-8 text-rose-700">{error}</p>
+  // Live: refresh right after a chat turn in this tab, when the window regains focus,
+  // and every 5 s while visible (so a second tab stays current). Cheap read-only endpoint.
+  useEffect(() => {
+    const load = () => fetchInsights().then(d => { setData(d); setError('') }).catch(e => setError(e.message))
+    load()
+    const onVisible = () => { if (document.visibilityState === 'visible') load() }
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') load(); tick(n => n + 1) }, 5000)
+    window.addEventListener('recoza:activity', load)
+    window.addEventListener('focus', load)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('recoza:activity', load)
+      window.removeEventListener('focus', load)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [])
+
+  if (error && !data) return <p className="mx-auto max-w-5xl px-5 sm:px-8 py-8 text-rose-700">{error}</p>
   if (!data) {
     return (
       <div className="mx-auto max-w-5xl px-5 sm:px-8 py-8 space-y-4" aria-busy="true">
@@ -63,7 +82,13 @@ export function InsightsPage() {
   return (
     <div className="mx-auto max-w-5xl px-5 sm:px-8 py-8">
       <header className="mb-6">
-        <h1 className="text-2xl font-semibold">Insights</h1>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-2xl font-semibold">Insights</h1>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs text-muted" role="status">
+            <span className={`size-2 rounded-full ${error ? 'bg-rose-500' : 'bg-brand'}`} aria-hidden />
+            {error ? 'Offline, retrying' : `Live · updated ${timeAgo(data.generated_at)}`}
+          </span>
+        </div>
         <p className="mt-1 text-muted max-w-2xl">
           What Recoza has learned from you, and how much each part counts when it ranks results.
           This is the long-term half of its memory; constraints from the current chat are not shown here.
@@ -79,7 +104,40 @@ export function InsightsPage() {
         ))}
       </dl>
 
-      <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
+      <Card
+        title="Search activity"
+        description="Every question you asked and how it was answered: from the catalog graph, from a web search (products the catalog does not carry), or from the project knowledge base."
+      >
+        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+          {([['Catalog answers', data.activity.by_mode.catalog, Search], ['Web searches', data.activity.by_mode.web, Globe],
+            ['Project questions', data.activity.by_mode.project, MessageSquare], ['No match', data.activity.by_mode.none, Search]] as const).map(([label, n, Icon]) => (
+            <div key={label} className="rounded-lg border border-line bg-app px-3 py-2.5">
+              <dt className="flex items-center gap-1.5 text-xs text-faint"><Icon className="size-3.5" aria-hidden />{label}</dt>
+              <dd className="mt-0.5 font-display text-xl font-semibold">{n}</dd>
+            </div>
+          ))}
+        </dl>
+        {data.activity.recent.length === 0 ? (
+          <p className="text-sm text-faint">No searches yet. Ask the assistant something and it will appear here straight away.</p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {data.activity.recent.map((e, i) => (
+              <li key={`${e.timestamp}-${i}`} className="flex items-center gap-3 py-2 text-sm">
+                <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-medium ${
+                  e.mode === 'web' ? 'border-stamp-line bg-stamp-soft text-stamp'
+                    : e.mode === 'catalog' ? 'border-brand/30 bg-brand-soft text-brand-strong'
+                    : 'border-line bg-app text-muted'}`}>
+                  {e.mode === 'web' ? 'Web' : e.mode === 'catalog' ? 'Catalog' : e.mode === 'project' ? 'Project' : 'No match'}
+                </span>
+                <Link to={`/app/history/${e.session_id}`} className="min-w-0 flex-1 truncate hover:text-brand" title="Open this conversation">“{e.query}”</Link>
+                <span className="shrink-0 text-xs text-faint">{e.results} result{e.results === 1 ? '' : 's'} · {timeAgo(e.timestamp)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-[1.4fr_1fr]">
         <Card
           title="Long-term memory"
           description={`Each interaction counts α^Δ, where Δ is how many came after it (α = ${data.alpha.toFixed(2)}). Likes count 1.5×, dislikes 0.`}

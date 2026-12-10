@@ -1,35 +1,37 @@
 import { Nav } from './Nav'
-import { Hero } from './Hero'
-import { Problem, HowItWorks, Pipeline } from './Explainer'
-import { Memory } from './Memory'
-import { WhyThis } from './WhyThis'
-import { LiveDemo } from './LiveDemo'
+import { Hero, BUDGETS, KINDS, sentenceOf, useSentence } from './Hero'
+import { Ask } from './Ask'
+import { Stages } from './Stages'
+import { Reasons } from './Reasons'
 import { Evidence } from './Evidence'
 import { Faq, Cta, Footer } from './Closing'
+import { Ticker } from './motion'
 
-const scrollToDemo = () => document.getElementById('try')?.scrollIntoView({ behavior: 'smooth' })
+// Two passes of the categories, so one copy of the strip is wider than the widest screen.
+const TICKER = [...KINDS, ...KINDS].map(k => k.label)
 
-export function Landing({ signedIn, onSignIn, onGetStarted, onOpenAppWithPrompt }: {
+export function Landing({ signedIn, onSignIn, onGetStarted }: {
   signedIn: boolean
   onSignIn: () => void
   onGetStarted: () => void
-  onOpenAppWithPrompt: (prompt: string) => void
+  onOpenAppWithPrompt?: (prompt: string) => void
 }) {
+  // The hero sentence and its live answer also drive the "how it works" bar further down.
+  const s = useSentence()
   return (
-    <div className="min-h-screen bg-app text-ink font-sans antialiased selection:bg-brand-soft">
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 rounded bg-ink px-3 py-2 text-surface">Skip to content</a>
+    // `landing` switches on the Paper & Ink tokens (index.css); the app screens keep their own theme.
+    <div className="landing min-h-svh antialiased">
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 rounded bg-ink px-3 py-2 text-paper">Skip to content</a>
       <Nav signedIn={signedIn} onSignIn={onSignIn} onGetStarted={onGetStarted} />
       <main id="main">
-        <Hero onTry={scrollToDemo} />
-        <Problem />
-        <HowItWorks />
-        <Pipeline />
-        <Memory />
-        <WhyThis />
-        <LiveDemo onOpenApp={onOpenAppWithPrompt} />
+        <Hero kind={s.kind} budget={s.budget} answer={s.answer} loading={s.loading} error={s.error} onKind={s.setKind} onBudget={s.setBudget} onGetStarted={onGetStarted} />
+        <Ticker items={TICKER} />
+        <Ask />
+        <Stages stats={s.answer?.stats} sentence={sentenceOf(s.kind, BUDGETS[s.budget])} />
+        <Reasons />
         <Evidence />
         <Faq />
-        <Cta onGetStarted={onGetStarted} onTry={scrollToDemo} />
+        <Cta onGetStarted={onGetStarted} />
       </main>
       <Footer />
     </div>

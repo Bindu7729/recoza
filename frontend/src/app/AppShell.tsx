@@ -5,6 +5,7 @@ import { Logo } from '../landing/Nav'
 import { deleteChatSession, fetchChatSessions, fetchSavedItems, fetchStats } from '../api'
 import type { ChatSessionSummary } from '../types'
 import { useAuth } from './auth'
+import { ConfirmDialog } from './settings/ui'
 
 export type ShellContext = {
   refreshSessions: () => void
@@ -38,6 +39,7 @@ export function AppShell() {
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set())
   const [catalogSize, setCatalogSize] = useState<number | null>(null)
   const [query, setQuery] = useState('')
+  const [pendingDelete, setPendingDelete] = useState<ChatSessionSummary | null>(null)
 
   const refreshSessions = useCallback(() => {
     if (user) fetchChatSessions(user.user_id).then(setSessions).catch(() => {})
@@ -53,7 +55,6 @@ export function AppShell() {
   if (!user) return null
 
   const deleteSession = async (id: string) => {
-    if (!window.confirm('Delete this conversation? This cannot be undone.')) return
     await deleteChatSession(user.user_id, id)
     setSessions(s => s.filter(x => x.session_id !== id))
     if (location.pathname === `/app/chat/${id}`) navigate('/app/chat')
@@ -82,7 +83,7 @@ export function AppShell() {
 
         <nav className="px-3 space-y-0.5" aria-label="Main">
           {NAV.map(({ to, label, icon: Icon }) => (
-            <NavLink key={to} to={to} end={to !== '/app/chat'} className={navClass}>
+            <NavLink key={to} to={to} end={to !== '/app/chat' && to !== '/app/history'} className={navClass}>
               <Icon className="size-4" aria-hidden />
               <span className="flex-1">{label}</span>
               {to === '/app/discover' && catalogSize !== null && <span className="font-mono text-xs text-faint">{catalogSize.toLocaleString()}</span>}
@@ -111,7 +112,7 @@ export function AppShell() {
                   <span className="truncate">{s.title}</span>
                 </NavLink>
                 <button
-                  onClick={() => deleteSession(s.session_id)}
+                  onClick={() => setPendingDelete(s)}
                   className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded text-faint opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-rose-700 cursor-pointer"
                   aria-label={`Delete chat ${s.title}`}
                 >
@@ -138,6 +139,15 @@ export function AppShell() {
           </button>
         </div>
       </aside>
+
+      <ConfirmDialog
+        open={!!pendingDelete}
+        title="Delete this chat?"
+        body={<>“{pendingDelete?.title}” and all its messages will be permanently deleted. This cannot be undone.</>}
+        confirmLabel="Delete"
+        onConfirm={async () => { if (pendingDelete) await deleteSession(pendingDelete.session_id) }}
+        onClose={() => setPendingDelete(null)}
+      />
 
       {mobileOpen && <div className="fixed inset-0 z-30 bg-ink/40 md:hidden" onClick={() => setMobileOpen(false)} aria-hidden />}
 

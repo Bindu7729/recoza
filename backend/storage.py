@@ -271,6 +271,7 @@ class PersistentStore:
     def clear_feedback(self, user_id: str) -> None:
         self.data.setdefault("feedback", {})[user_id] = []
         self.data.setdefault("memory", {}).pop(user_id, None)
+        self.data.setdefault("search_log", {}).pop(user_id, None)
         self._save()
 
     def export_user(self, user_id: str) -> Dict[str, Any]:
@@ -281,13 +282,14 @@ class PersistentStore:
             "chat_sessions": self.data["chat_sessions"].get(user_id, []),
             "feedback": self.get_user_feedback(user_id),
             "memory": self.get_memory_state(user_id),
+            "search_log": self.get_search_log(user_id),
         }
 
     def delete_user(self, user_id: str) -> None:
         user = self.data["users"].pop(user_id, None)
         if user:
             self.data["email_to_id"].pop(user.get("email", "").lower(), None)
-        for key in ("saved_items", "chat_sessions", "feedback", "memory"):
+        for key in ("saved_items", "chat_sessions", "feedback", "memory", "search_log"):
             self.data.setdefault(key, {}).pop(user_id, None)
         self.delete_user_sessions(user_id)  # also saves
 
@@ -427,6 +429,29 @@ class PersistentStore:
         sessions.append(new_session)
         self._save()
         return new_session
+
+    def append_chat_turn(self, user_id: str, session_id: str, title: str, user_msg: Dict[str, Any], assistant_msg: Dict[str, Any]) -> None:
+        """Server-side save of one exchange, so history survives even if the browser closes mid-reply."""
+        sessions = self.data["chat_sessions"].setdefault(user_id, [])
+        now = time.time()
+        session = next((s for s in sessions if s["session_id"] == session_id), None)
+        if session is None:
+            session = {"session_id": session_id, "title": title or user_msg.get("text", "New chat")[:40],
+                       "created_at": now, "updated_at": now, "messages": []}
+            sessions.append(session)
+        session["messages"].extend([user_msg, assistant_msg])
+        session["updated_at"] = now
+        self._save()
+
+    # Search activity (every chat request and how it was answered), shown on the Insights page.
+    def add_search_event(self, user_id: str, event: Dict[str, Any]) -> None:
+        log = self.data.setdefault("search_log", {}).setdefault(user_id, [])
+        log.append(event)
+        del log[:-300]  # keep the latest 300
+        self._save()
+
+    def get_search_log(self, user_id: str) -> List[Dict[str, Any]]:
+        return self.data.get("search_log", {}).get(user_id, [])
 
     def delete_chat_session(self, user_id: str, session_id: str) -> bool:
         if user_id in self.data["chat_sessions"]:

@@ -71,7 +71,7 @@ export function SavedPage({ tab }: { tab: 'saved' | 'history' | 'feedback' }) {
     <SavedItemsView
       user={user}
       tab={tab}
-      onTabChange={t => navigate(`/app/${t}`)}
+      onTabChange={t => navigate(`/app/${t}`)} // 'history' opens the dedicated History page
       onResumeChat={id => navigate(`/app/chat/${id}`)}
       onStartChat={() => navigate('/app/chat')}
       onOpenItemDetail={item => navigate(itemPath(item))}

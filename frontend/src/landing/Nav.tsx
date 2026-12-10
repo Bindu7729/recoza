@@ -1,15 +1,14 @@
 import { useState } from 'react'
-import { ArrowRight, Menu, X } from 'lucide-react'
-import { btnPrimary } from './ui'
+import { Menu, X } from 'lucide-react'
+import { buttonClass } from './motion'
 
 const LINKS = [
   ['How it works', '#how'],
-  ['Why this?', '#why'],
-  ['Try it', '#try'],
   ['Evidence', '#evidence'],
-  ['FAQ', '#faq'],
+  ['Questions', '#faq'],
 ] as const
 
+/** App wordmark (sign-in, app shell, dashboard). The landing page uses its own Paper & Ink mark below. */
 export function Logo() {
   return (
     <span className="flex items-center gap-2 font-display text-lg font-semibold tracking-tight text-ink">
@@ -23,40 +22,53 @@ export function Logo() {
   )
 }
 
+/** Landing wordmark: outlined rust mark + Anton name. */
+function LandingLogo() {
+  return (
+    <a href="#top" className="flex items-center gap-2.5" aria-label="Recoza, back to top">
+      <svg viewBox="0 0 24 24" className="size-8 rounded-lg border-2 border-line shadow-[2px_3px_0_var(--hard)]" aria-hidden>
+        <rect width="24" height="24" className="fill-accent" />
+        <g className="stroke-paper" strokeWidth="1.6" fill="none"><path d="M7 16 12 8l5 8" /><path d="M7 16h10" /></g>
+        <g className="fill-paper"><circle cx="12" cy="8" r="2" /><circle cx="7" cy="16" r="2" /><circle cx="17" cy="16" r="2" /></g>
+      </svg>
+      <span className="display text-[26px] leading-none">Recoza</span>
+    </a>
+  )
+}
+
+/** Landing navigation (StudyHub): sticky paper bar on an ink rule, a sticker tag, anchors, sign in, one action. */
 export function Nav({ signedIn, onSignIn, onGetStarted }: { signedIn: boolean; onSignIn: () => void; onGetStarted: () => void }) {
   const [open, setOpen] = useState(false)
   return (
-    <header className="sticky top-0 z-40 border-b border-line bg-app/90 backdrop-blur-sm">
-      <nav className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-5 sm:px-8" aria-label="Main">
-        <a href="#top" aria-label="Recoza home"><Logo /></a>
-        <ul className="hidden md:flex items-center gap-6 ml-6">
+    <header className="sticky top-0 z-40 border-b-[2.4px] border-line bg-paper/95 backdrop-blur">
+      <nav className="mx-auto flex h-16 w-full max-w-[1180px] items-center gap-4 px-4 md:px-8" aria-label="Main">
+        <LandingLogo />
+        <span className="label-cond hidden -rotate-3 rounded-md border-2 border-line bg-gold px-2 py-0.5 text-[13px] sm:inline">Live demo</span>
+        <ul className="label-cond ml-auto hidden items-center gap-7 text-[16px] md:flex">
           {LINKS.map(([label, href]) => (
-            <li key={href}><a href={href} className="text-sm text-muted hover:text-ink transition-colors">{label}</a></li>
+            <li key={href}><a href={href} className="hover:text-accent-ink">{label}</a></li>
           ))}
         </ul>
-        <div className="ml-auto flex items-center gap-3">
-          <button onClick={onSignIn} className="hidden sm:inline text-sm font-medium text-muted hover:text-ink cursor-pointer">
-            {signedIn ? 'Open app' : 'Sign in'}
-          </button>
-          <button onClick={() => onGetStarted()} className={btnPrimary}>
-            Get started <ArrowRight className="size-4" aria-hidden />
-          </button>
-          <button
-            className="md:hidden p-2 -mr-2 text-ink cursor-pointer"
-            aria-label={open ? 'Close menu' : 'Open menu'}
-            aria-expanded={open}
-            onClick={() => setOpen(o => !o)}
-          >
-            {open ? <X className="size-5" /> : <Menu className="size-5" />}
-          </button>
-        </div>
+        <button onClick={onSignIn} className="label-cond ml-auto hidden cursor-pointer whitespace-nowrap text-[16px] hover:text-accent-ink sm:inline md:ml-3">
+          {signedIn ? 'Open the app' : 'Sign in'}
+        </button>
+        <button onClick={onGetStarted} className={`${buttonClass('primary', 'sm')} max-sm:ml-auto`}>
+          {signedIn ? 'Go to app' : 'Start free'}
+        </button>
+        <button
+          className="-mr-2 cursor-pointer p-2.5 md:hidden"
+          aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} aria-controls="landing-menu"
+          onClick={() => setOpen(o => !o)}
+        >
+          {open ? <X className="size-5" /> : <Menu className="size-5" />}
+        </button>
       </nav>
       {open && (
-        <ul className="md:hidden border-t border-line px-5 py-3 space-y-1 bg-app">
+        <ul id="landing-menu" className="label-cond space-y-1 border-t border-hair bg-paper px-4 py-3 text-[18px] md:hidden">
           {LINKS.map(([label, href]) => (
-            <li key={href}><a href={href} onClick={() => setOpen(false)} className="block py-2 text-muted hover:text-ink">{label}</a></li>
+            <li key={href}><a href={href} onClick={() => setOpen(false)} className="block py-2">{label}</a></li>
           ))}
-          <li><button onClick={onSignIn} className="py-2 text-muted cursor-pointer">{signedIn ? 'Open app' : 'Sign in'}</button></li>
+          <li><button onClick={onSignIn} className="cursor-pointer py-2">{signedIn ? 'Open the app' : 'Sign in'}</button></li>
         </ul>
       )}
     </header>

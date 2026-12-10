@@ -137,6 +137,12 @@ export interface InsightsData {
   affinity: Array<{ community_id: number; community: string; weight: number }>;
   feedback: FeedbackRecord[];
   recent_queries: string[];
+  activity: {
+    total: number;
+    by_mode: Record<'catalog' | 'web' | 'project' | 'none', number>;
+    recent: Array<{ query: string; mode: string; results: number; session_id: string; timestamp: number }>;
+  };
+  generated_at: number;
 }
 
 export interface FeedbackRecord {
