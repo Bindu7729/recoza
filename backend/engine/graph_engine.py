@@ -11,7 +11,9 @@ from collections import defaultdict
 import pandas as pd
 import networkx as nx
 
-COMMUNITY_NAMES = {
+# What a product *is*, read from its title. The Louvain communities are groups of products bought together
+# (4 large mixed groups plus singletons), not categories, so they are never shown as a category name.
+TYPE_NAMES = {
     0: "Building & Construction Sets",
     1: "Puzzles & Family Board Games",
     2: "STEM & Learning Toys",
@@ -31,6 +33,38 @@ COMMUNITY_NAMES = {
     16: "Photography & Creator Gear",
     17: "Audio & Lifestyle Tech"
 }
+GENERAL_TYPE = "Toys & Games"
+
+# Title keywords per type, checked in this order: the first match wins, so specific types come first
+# ("Baby Einstein learning toy" is an infant toy; "LEGO Education set" is a building set).
+TYPE_PATTERNS = [(tid, re.compile(p, re.IGNORECASE)) for tid, p in [
+    (4, r"\b(dolls?|barbie|dollhouse)\b"),  # before infant: "Baby Doll … Toddler Doll" is a doll
+    (9, r"\b(baby|infant|toddlers?|newborn|teethers?|rattles?|crib|\d+\s*months?\+?)\b"),
+    (12, r"\b(costumes?|dress[- ]up|capes?|masks?|role ?play)\b"),
+    (1, r"\b(puzzles?|jigsaw)\b"),  # before cards: "Trading Cards - 500 Piece Puzzle" is a jigsaw
+    (8, r"\b(trading cards?|pok[eé]mon|card games?|decks?|uno|collectibles?)\b"),
+    (1, r"\b(board games?|games?|chess|checkers|dominoes|trivia|dice)\b"),
+    (0, r"\b(lego|duplo|bricks?|building (?:set|kit|blocks?|toys?)|blocks|construction|magna-?tiles|magnetic tiles|mega bloks|k'nex)\b"),
+    (3, r"\b(arts?|crafts?|paint(?:ing)?|slime|clay|crayons?|markers?|beads?|jewelry|stickers?|colou?ring|drawing|sewing|knitting)\b"),
+    (10, r"\b(music(?:al)?|piano|drums?|guitar|xylophone|instruments?|karaoke|microphone)\b"),
+    (5, r"\b(cars?|trucks?|vehicles?|trains?|hot wheels|race ?track|remote control|rc|die-?cast|helicopters?|planes?|monster jam|tractors?)\b"),
+    (4, r"\b(dolls?|barbie|dollhouse|action figures?|figures?|playsets?|pretend|play kitchen|plush|stuffed|miniatures?|calico critters)\b"),
+    (2, r"\b(stem|science|robots?|robotics|coding|microscope|circuits?|chemistry|engineering|experiments?|telescope|learning|educational)\b"),
+    (6, r"\b(outdoor|balls?|scooters?|ride-?on|swings?|trampoline|water|pool|kites?|bubbles?|sports?|tents?|sandbox|sprinkler)\b"),
+    (7, r"\b(fidget|magic|prank|gag|novelty|squishy|spinners?)\b"),
+    (11, r"\b(interactive|electronic|animatronic)\b"),
+    (13, r"\b(model kit|hobby|scale model)\b"),
+]]
+CURATED_TYPES = {"Laptops & Computers": 14, "Movies & Entertainment": 15,
+                 "Photography & Creator Gear": 16, "Audio & Lifestyle Tech": 17}
+
+
+def product_type(meta: dict):
+    """Type id for a catalog item, or None when its title doesn't say (shown as "Toys & Games")."""
+    if meta.get("category") in CURATED_TYPES:
+        return CURATED_TYPES[meta["category"]]
+    title = meta.get("title", "")
+    return next((tid for tid, pat in TYPE_PATTERNS if pat.search(title)), None)
 
 GAME_TITLE_PAT = re.compile(
     r'\b(game|games|boardgame|board game|card game|tabletop|puzzle|puzzles|jigsaw|dice|deck|catan|monopoly|uno|farkle|chess|checkers|trivia|dominoes|balancing|shaky tower|strategy game)\b',
@@ -103,6 +137,23 @@ class GraphEngine:
         for it, cid in self.item_to_comm.items():
             self.comm_to_items[cid].append(it)
 
+        # Product types from titles, and a plain label per community: its most common brands, since a community
+        # is a group of products people buy together rather than a kind of product.
+        self.item_type = {it: product_type(m) for it, m in self.items_meta.items()}
+        self.type_to_items = defaultdict(list)
+        for it, tid in self.item_type.items():
+            if tid is not None:
+                self.type_to_items[tid].append(it)
+        self.community_labels = {}
+        for cid, items in self.comm_to_items.items():
+            stores = defaultdict(int)
+            for it in items:
+                s = self.items_meta.get(it, {}).get('store')
+                if s and s != 'Unknown':
+                    stores[s] += 1
+            top = sorted(stores, key=stores.get, reverse=True)[:3]
+            self.community_labels[cid] = " · ".join(top) if top else "Mixed brands"
+
     def _load_interactions_and_graph(self):
         if not os.path.exists(self.interactions_path):
             raise FileNotFoundError(f"Interactions not found at {self.interactions_path}")
@@ -140,7 +191,7 @@ class GraphEngine:
     def is_game(self, item_id_or_meta) -> bool:
         meta = item_id_or_meta if isinstance(item_id_or_meta, dict) else self.items_meta.get(item_id_or_meta, {})
         title = meta.get('title', '')
-        store = meta.get('store', '').lower()
+        store = (meta.get('store') or '').lower()
         if NON_GAME_PAT.search(title):
             return False
         if store in GAME_STORES:
@@ -150,6 +201,8 @@ class GraphEngine:
         return False
 
     def is_toy(self, item_id_or_meta) -> bool:
+        if self._source_category(item_id_or_meta) != 'Toys & Games':
+            return False
         meta = item_id_or_meta if isinstance(item_id_or_meta, dict) else self.items_meta.get(item_id_or_meta, {})
         title = meta.get('title', '')
         # Pure tabletop card/board games without physical toy elements
@@ -160,59 +213,55 @@ class GraphEngine:
     def is_building(self, item_id_or_meta) -> bool:
         meta = item_id_or_meta if isinstance(item_id_or_meta, dict) else self.items_meta.get(item_id_or_meta, {})
         title = meta.get('title', '')
-        store = meta.get('store', '')
+        store = (meta.get('store') or '')
         text = f"{title} {store}"
         return bool(BUILDING_PAT.search(text))
 
     def is_educational(self, item_id_or_meta) -> bool:
         meta = item_id_or_meta if isinstance(item_id_or_meta, dict) else self.items_meta.get(item_id_or_meta, {})
         title = meta.get('title', '')
-        store = meta.get('store', '')
+        store = (meta.get('store') or '')
         text = f"{title} {store}"
         return bool(EDU_PAT.search(text))
 
+    def _source_category(self, item_id_or_meta) -> str:
+        """The item's category in the catalog file, whatever is passed in (an id, raw metadata, or a get_item dict,
+        whose 'category' is the display type)."""
+        if isinstance(item_id_or_meta, dict):
+            key = item_id_or_meta.get('item_id') or item_id_or_meta.get('parent_asin')
+            meta = self.items_meta.get(key, item_id_or_meta)
+        else:
+            meta = self.items_meta.get(item_id_or_meta, {})
+        return meta.get('category') or 'Toys & Games'
+
+    # The curated domains are exactly the curated catalog categories. Title words are not used: real toy titles
+    # mention laptops ("stickers for laptops"), cameras and Minnie *Mouse*.
     def is_laptop(self, item_id_or_meta) -> bool:
-        meta = item_id_or_meta if isinstance(item_id_or_meta, dict) else self.items_meta.get(item_id_or_meta, {})
-        cat = str(meta.get('category', '')).lower()
-        title = str(meta.get('title', '')).lower()
-        if any(w in title for w in ['paper', 'drawing', 'scratch', 'spiral', 'journal', 'hardcover', 'backpack', 'sleeve', 'case', 'bag']):
-            return False
-        if 'laptops & computers' in cat:
-            return True
-        return 'laptop' in cat or 'macbook' in title or 'thinkpad' in title or 'zenbook' in title or ('laptop' in title and 'toy' not in title)
+        return self._source_category(item_id_or_meta) == 'Laptops & Computers'
 
     def is_movie(self, item_id_or_meta) -> bool:
-        meta = item_id_or_meta if isinstance(item_id_or_meta, dict) else self.items_meta.get(item_id_or_meta, {})
-        cat = str(meta.get('category', '')).lower()
-        title = str(meta.get('title', '')).lower()
-        return 'movie' in cat or 'entertainment' in cat or 'film' in title or 'directed by' in title
+        return self._source_category(item_id_or_meta) == 'Movies & Entertainment'
 
     def is_photo(self, item_id_or_meta) -> bool:
-        meta = item_id_or_meta if isinstance(item_id_or_meta, dict) else self.items_meta.get(item_id_or_meta, {})
-        cat = str(meta.get('category', '')).lower()
-        title = str(meta.get('title', '')).lower()
-        if 'laptops' in cat or 'macbook' in title or 'laptop' in title:
-            return False
-        if 'photography & creator gear' in cat:
-            return True
-        return 'photograph' in cat or 'creator' in cat or 'mirrorless' in title or 'lens' in title or 'drone' in title or 'gorillapod' in title or 'tripod' in title or ('camera' in title and 'webcam' not in title and 'facetime' not in title)
+        return self._source_category(item_id_or_meta) == 'Photography & Creator Gear'
 
     def is_audio_tech(self, item_id_or_meta) -> bool:
-        meta = item_id_or_meta if isinstance(item_id_or_meta, dict) else self.items_meta.get(item_id_or_meta, {})
-        cat = str(meta.get('category', '')).lower()
-        title = str(meta.get('title', '')).lower()
-        return 'audio' in cat or 'headphones' in title or 'airpods' in title or 'keyboard' in title or 'mouse' in title or 'kindle' in title
+        return self._source_category(item_id_or_meta) == 'Audio & Lifestyle Tech'
 
     def get_game_items(self) -> list:
         return [it for it in self.items_meta if self.is_game(it)]
 
     def get_community_name(self, cid: int) -> str:
-        return COMMUNITY_NAMES.get(cid, "General Catalog")
+        """Plain label for a bought-together group: its top brands ("LEGO · Melissa & Doug · Fisher-Price")."""
+        return self.community_labels.get(cid, "Mixed brands")
+
+    def get_type_name(self, item_id: str) -> str:
+        return TYPE_NAMES.get(self.item_type.get(item_id), GENERAL_TYPE)
 
     def get_item(self, item_id: str) -> dict:
         meta = self.items_meta.get(item_id, {})
         cid = self.item_to_comm.get(item_id, -1)
-        cluster_name = COMMUNITY_NAMES.get(cid, "General Catalog")
+        cluster_name = self.get_type_name(item_id)  # what the product is; the community is shown separately
         
         # Genuine price from dataset if present, else None
         raw_price = meta.get('price', None)
@@ -229,16 +278,26 @@ class GraphEngine:
             price_formatted = "Price unavailable"
         
         # Image URL
-        image_url = meta.get('image', meta.get('image_url', f"https://images-na.ssl-images-amazon.com/images/P/{item_id}.01._SX300_SCLZZZZZZZ_.jpg"))
+        # The ASIN image pattern only works for older listings; for items the dataset never described it returns
+        # a 1x1 GIF (or hangs), so don't guess one for them.
+        placeholder_title = meta.get('title', '').startswith('Toy Item ') or not meta.get('title')
+        image_url = meta.get('image') or meta.get('image_url') or (
+            None if placeholder_title else f"https://images-na.ssl-images-amazon.com/images/P/{item_id}.01._SX300_SCLZZZZZZZ_.jpg")
         
+        # Items the dataset never described carry a placeholder title and made-up numbers (4.0 stars,
+        # 10 reviews, store "Unknown"). Report those as missing instead of passing them on as facts.
+        placeholder = placeholder_title
+        store = meta.get('store')
         return {
             'item_id': item_id,
-            'title': meta.get('title', f"Item {item_id}"),
-            'category': cluster_name if meta.get('category') in ['Toys & Games', None] else meta.get('category'),
+            'title': meta.get('title') or f"Item {item_id}",
+            'has_details': not placeholder,
+            'category': cluster_name,
+            'type_id': self.item_type.get(item_id),
             'cluster_name': cluster_name,
-            'store': meta.get('store', 'Verified Catalog Store'),
-            'average_rating': meta.get('average_rating', 4.5),
-            'rating_number': meta.get('rating_number', 100),
+            'store': None if placeholder or store in (None, '', 'Unknown') else store,
+            'average_rating': None if placeholder else meta.get('average_rating'),
+            'rating_number': None if placeholder else meta.get('rating_number'),
             'price': price_val,
             'price_currency': meta.get('price_currency', 'USD'),
             'price_formatted': price_formatted,
@@ -290,9 +349,9 @@ class GraphEngine:
         
         for item_id, meta in self.items_meta.items():
             title = meta.get('title', '').lower()
-            store = meta.get('store', '').lower()
+            store = (meta.get('store') or '').lower()
             cid = self.item_to_comm.get(item_id, -1)
-            cluster_name = COMMUNITY_NAMES.get(cid, '').lower()
+            cluster_name = self.get_type_name(item_id).lower()
             rating = meta.get('average_rating', 0.0)
             
             # Domain-level filtering
@@ -358,7 +417,7 @@ class GraphEngine:
             results.append(it_data)
             
         # Sort by match_score first, then popularity, then rating
-        results.sort(key=lambda x: (x.get('text_match_score', 0), x['popularity'], x['average_rating']), reverse=True)
+        results.sort(key=lambda x: (x.get('text_match_score', 0), x['popularity'], x['average_rating'] or 0), reverse=True)
         total = len(results)
         paginated = results[offset: offset + limit]
         
@@ -370,7 +429,8 @@ class GraphEngine:
         }
 
     def get_categories(self) -> list:
-        return sorted(list(self.categories))
+        """Product types that have items, most stocked first (Discover's type filter)."""
+        return [TYPE_NAMES[t] for t in sorted(self.type_to_items, key=lambda t: -len(self.type_to_items[t]))]
 
     def get_stats(self) -> dict:
         return {

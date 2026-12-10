@@ -23,7 +23,8 @@ import {
   Film,
   Camera,
   Dices,
-  ArrowUpRight
+  ArrowUpRight,
+  ShoppingBag
 } from 'lucide-react'
 import {
   UserProfile,
@@ -41,6 +42,8 @@ import {
 } from '../../api'
 import type { ChatConstraints } from '../../types'
 import { WebResults } from './WebResults'
+import { primaryShopLink } from '../WhereToBuy'
+import { ProductImage } from '../../landing/kit'
 
 interface DashboardProps {
   user: UserProfile
@@ -499,7 +502,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           {msg.items.map((item, i) => {
                             const isSaved = savedItemIds.has(item.item_id)
                             const userFb = feedbackGiven[item.item_id]
-                            const price = item.price_formatted || (item.price != null ? `$${item.price.toFixed(2)}` : null)
+                            // The server sends "Price unavailable" as price_formatted; only a real price counts.
+                            const price = item.price != null ? (item.price_formatted || `$${item.price.toFixed(2)}`) : null
                             return (
                               <motion.article
                                 key={item.item_id}
@@ -508,16 +512,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
                               >
                                 {!compact && (
                                   <button type="button" onClick={() => onOpenItemDetail(item)} className="relative h-44 shrink-0 overflow-hidden bg-card-2 border-b-[2.4px] border-ink flex items-center justify-center cursor-pointer" aria-label={`Open ${item.title}`}>
-                                    {item.image_url ? (
-                                      <img
-                                        src={item.image_url} alt="" loading="lazy"
-                                        className="h-full w-full object-contain p-3 transition-transform duration-300 group-hover:scale-105"
-                                        onError={e => { e.currentTarget.style.display = 'none' }}
-                                      />
-                                    ) : <Layers className="w-8 h-8 text-faint" aria-hidden />}
-                                    {item.ranking_meta && (
-                                      <span className="absolute top-2.5 right-2.5 rounded-full border-[1.5px] border-ink bg-gold px-2 py-0.5 font-mono text-[11px] font-bold text-ink">
-                                        {Math.round(item.ranking_meta.final_score * 100)}% match
+                                    <ProductImage
+                                      src={item.image_url} alt=""
+                                      className="h-full w-full object-contain p-3 transition-transform duration-300 group-hover:scale-105"
+                                      fallback={<span className="flex flex-col items-center gap-1.5 text-[12px] text-faint"><Layers className="w-7 h-7" aria-hidden />No photo</span>}
+                                    />
+                                    {i === 0 && msg.items!.length > 1 && (
+                                      <span className="label-cond absolute top-2.5 right-2.5 rounded-full border-[1.5px] border-ink bg-gold px-2.5 py-0.5 text-[13px] text-ink">
+                                        Top pick
                                       </span>
                                     )}
                                   </button>
@@ -553,6 +555,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
                                     <button type="button" onClick={() => onOpenItemDetail(item)} className="label-cond mr-auto flex items-center gap-0.5 text-[15px] text-accent-ink hover:text-ink cursor-pointer">
                                       Why this? <ChevronRight className="w-4 h-4" aria-hidden />
                                     </button>
+                                    {(() => {
+                                      const shop = primaryShopLink(item.title, item.item_id)
+                                      return (
+                                        <a href={shop.url} target="_blank" rel="noopener noreferrer nofollow"
+                                          aria-label={shop.exact ? `Buy on ${shop.label}` : `Search ${shop.label} for this`} title={shop.exact ? `Open the ${shop.label}` : `Search ${shop.label}`}
+                                          className="grid size-8 place-items-center rounded-lg border-[1.5px] border-line bg-app text-muted transition-colors hover:border-ink hover:text-ink">
+                                          <ShoppingBag className="w-3.5 h-3.5" />
+                                        </a>
+                                      )
+                                    })()}
                                     <IconAction label="Show similar" onClick={() => handleSend(`Show me items similar to "${item.title}"`)}><GitFork className="w-3.5 h-3.5" /></IconAction>
                                     <IconAction label={isSaved ? 'Remove from saved' : 'Save'} active={isSaved} onClick={() => handleToggleSave(item)}>
                                       <Bookmark className={`w-3.5 h-3.5 ${isSaved ? 'fill-current' : ''}`} />
@@ -711,11 +723,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
             <div className="p-3 rounded-xl bg-surface border border-line mb-4 flex items-center gap-2.5">
               <div className="w-10 h-10 rounded-lg bg-surface-muted/60 border border-line shrink-0 overflow-hidden flex items-center justify-center">
-                {dislikeModalItem.image_url ? (
-                  <img src={dislikeModalItem.image_url} alt="" className="w-full h-full object-contain p-1" />
-                ) : (
-                  <Layers className="w-4 h-4 text-faint" />
-                )}
+                <ProductImage src={dislikeModalItem.image_url} alt="" className="w-full h-full object-contain p-1"
+                  fallback={<Layers className="w-4 h-4 text-faint" aria-hidden />} />
               </div>
               <div className="overflow-hidden">
                 <span className="text-xs font-bold text-ink truncate block">

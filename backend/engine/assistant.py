@@ -146,7 +146,7 @@ def _item_line(i: int, it: dict) -> str:
         f"{i}. {it.get('title', '')}",
         f"category: {it.get('category', '')}",
         f"price: {price}",
-        f"rating: {it.get('average_rating')} from {it.get('rating_number', 0)} reviews",
+        f"rating: {it.get('average_rating')} from {it.get('rating_number')} reviews" if it.get("rating_number") else "rating: not in catalog data",
         f"community: {it.get('community_name') or it.get('cluster_name') or 'n/a'}",
         f"why: {exp.get('primary_reason', '')}",
     ]

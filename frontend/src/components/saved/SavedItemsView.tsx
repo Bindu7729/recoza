@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { ProductImage } from '../../landing/kit'
 import {
   ArrowLeft,
   Bookmark,
@@ -127,7 +128,7 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
               }`}
             >
               <Bookmark className="w-3.5 h-3.5" />
-              <span>Saved Items ({savedItems.length})</span>
+              <span>Saved ({savedItems.length})</span>
             </button>
             <button
               onClick={() => setActiveTab('history')}
@@ -138,7 +139,7 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
               }`}
             >
               <MessageSquare className="w-3.5 h-3.5" />
-              <span>Past Conversations ({chatSessions.length})</span>
+              <span>Past chats ({chatSessions.length})</span>
             </button>
             <button
               onClick={() => setActiveTab('feedback')}
@@ -149,7 +150,7 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
               }`}
             >
               <ThumbsUp className="w-3.5 h-3.5" />
-              <span>Feedback Log ({feedbackHistory.length})</span>
+              <span>Your feedback ({feedbackHistory.length})</span>
             </button>
           </div>
         </div>
@@ -159,17 +160,17 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
           <div>
             <h1 className="display text-[40px] md:text-[56px]">
               {activeTab === 'saved'
-                ? 'Your Saved Recommendations'
+                ? 'Saved'
                 : activeTab === 'history'
-                ? 'Conversation History'
-                : 'Observable Feedback & Preference Memory'}
+                ? 'Past chats'
+                : 'Your feedback'}
             </h1>
             <p className="text-xs sm:text-sm text-muted mt-1">
               {activeTab === 'saved'
-                ? 'Items you bookmarked during conversational discovery sessions with GraphRAG.'
+                ? 'Products you bookmarked in chat or on a product page.'
                 : activeTab === 'history'
-                ? 'Review past chat sessions, re-inspect previous suggestions, or resume recommendations.'
-                : 'Track all item-level feedback events, structured rejection reasons, and active dynamic memory weights.'}
+                ? 'Pick up a past conversation where you left off.'
+                : 'Products you liked or passed on. Recoza uses this to tune what it shows you.'}
             </p>
           </div>
 
@@ -198,15 +199,15 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
             ) : filteredItems.length === 0 ? (
               <div className="aurora-card rounded-3xl p-12 text-center border border-line max-w-lg mx-auto">
                 <Bookmark className="w-10 h-10 text-brand/50 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-ink mb-1">No Saved Items Found</h3>
+                <h3 className="text-base font-bold text-ink mb-1">Nothing saved yet</h3>
                 <p className="text-xs text-muted leading-relaxed mb-6">
-                  When you discover interesting products in chat recommendations, click the bookmark icon to save them here for easy reference.
+                  Tap the bookmark on any product in chat to keep it here.
                 </p>
                 <button
                   onClick={onStartChat}
                   className="aurora-btn-glow px-5 py-2.5 rounded-full text-xs font-bold text-ink transition-all hover:scale-105 cursor-pointer"
                 >
-                  Start Discovering Items
+                  Start a chat
                 </button>
               </div>
             ) : (
@@ -222,29 +223,16 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
                       <div>
                         {/* Image Container */}
                         <div className="relative w-full h-36 mb-3 rounded-2xl overflow-hidden bg-surface border border-line/70 flex items-center justify-center p-2">
-                          {item.image_url ? (
-                            <img
-                              src={item.image_url}
-                              alt={item.title}
-                              className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-105"
-                              onError={(e) => {
-                                const target = e.currentTarget
-                                target.style.display = 'none'
-                                const sibling = target.nextElementSibling as HTMLElement
-                                if (sibling) sibling.style.display = 'flex'
-                              }}
-                            />
-                          ) : null}
-                          <div
-                            style={{ display: item.image_url ? 'none' : 'flex' }}
-                            className="flex-col items-center justify-center text-faint gap-1 text-center"
-                          >
-                            <Layers className="w-6 h-6 text-brand/40" />
-                            <span className="text-[11px] text-muted">Image unavailable</span>
-                          </div>
-                          <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded text-[11px] font-mono bg-ink/40 text-brand border border-brand/30 backdrop-blur-sm">
-                            ASIN: {item.item_id}
-                          </span>
+                          <ProductImage
+                            src={item.image_url} alt={item.title}
+                            className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-105"
+                            fallback={
+                              <span className="flex flex-col items-center justify-center gap-1 text-center text-faint">
+                                <Layers className="w-6 h-6" aria-hidden />
+                                <span className="text-[12px]">No photo</span>
+                              </span>
+                            }
+                          />
                         </div>
 
                         {/* Top Category Badge & Remove Button */}
@@ -270,11 +258,13 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
 
                         {/* Store & Rating */}
                         <div className="flex items-center justify-between text-xs text-muted mb-3">
-                          <span className="truncate max-w-[60%]">{item.store || 'Verified Catalog Store'}</span>
-                          <div className="flex items-center gap-1 text-warning shrink-0">
-                            <Star className="w-3.5 h-3.5 fill-current" />
-                            <span className="font-bold text-ink">{item.average_rating || 4.8}</span>
-                          </div>
+                          <span className="truncate max-w-[60%]">{item.store || ''}</span>
+                          {item.average_rating ? (
+                            <div className="flex items-center gap-1 text-warning shrink-0">
+                              <Star className="w-3.5 h-3.5 fill-current" />
+                              <span className="font-bold text-ink">{item.average_rating}</span>
+                            </div>
+                          ) : <span className="shrink-0 text-faint">No ratings</span>}
                         </div>
 
                         {/* Price */}
@@ -303,7 +293,7 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
             {chatSessions.length === 0 ? (
               <div className="aurora-card rounded-3xl p-12 text-center border border-line max-w-lg mx-auto">
                 <MessageSquare className="w-10 h-10 text-brand/50 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-ink mb-1">No Past Conversations</h3>
+                <h3 className="text-base font-bold text-ink mb-1">No chats yet</h3>
                 <p className="text-xs text-muted leading-relaxed mb-6">
                   Your chat conversations are automatically saved so you can revisit recommendations anytime.
                 </p>
@@ -367,20 +357,20 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
             {/* Stat Counters */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="p-4 rounded-2xl bg-surface border border-line/70">
-                <span className="text-[11px] text-muted uppercase tracking-wider block mb-1">Total Actions</span>
+                <span className="text-[11px] text-muted uppercase tracking-wider block mb-1">Reactions</span>
                 <span className="text-xl font-bold font-mono text-ink">{feedbackStats.total}</span>
               </div>
               <div className="p-4 rounded-2xl bg-brand-soft/70 border border-brand/30">
-                <span className="text-[11px] text-brand uppercase tracking-wider block mb-1">Liked (+50% Boost)</span>
+                <span className="text-[11px] text-brand uppercase tracking-wider block mb-1">Liked</span>
                 <span className="text-xl font-bold font-mono text-brand">{feedbackStats.liked}</span>
               </div>
               <div className="p-4 rounded-2xl bg-danger/5 border border-danger/30">
-                <span className="text-[11px] text-danger uppercase tracking-wider block mb-1">Disliked (Filtered)</span>
+                <span className="text-[11px] text-danger uppercase tracking-wider block mb-1">Passed on</span>
                 <span className="text-xl font-bold font-mono text-danger">{feedbackStats.disliked}</span>
               </div>
               <div className="p-4 rounded-2xl bg-brand-soft/70 border border-brand/30">
-                <span className="text-[11px] text-brand uppercase tracking-wider block mb-1">Recency Decay (α)</span>
-                <span className="text-xl font-bold font-mono text-brand">0.85</span>
+                <span className="text-[11px] text-brand uppercase tracking-wider block mb-1">Saved</span>
+                <span className="text-xl font-bold font-mono text-brand">{savedItems.length}</span>
               </div>
             </div>
 
@@ -436,9 +426,6 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
                                 Reason: {fb.reason.replace(/_/g, ' ')}
                               </span>
                             )}
-                            <span className="text-[11px] text-faint font-mono">
-                              Cluster #{fb.community_id}
-                            </span>
                           </div>
 
                           <h4 className="text-xs sm:text-sm font-bold text-ink truncate max-w-lg">

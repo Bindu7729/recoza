@@ -17,6 +17,11 @@ class InterestSeedTest(unittest.TestCase):
             self.assertIsNotNone(seed, interest)
             self.assertIn(seed["parent_asin"], main.graph_engine.items_meta)
 
+    def test_word_patterns_match(self):
+        # Guards the \b word boundaries: "lego" and "car" must match as whole words.
+        self.assertIn("lego", main.interest_seed_item("Building & Construction Sets")["title"].lower())
+        self.assertRegex(main.interest_seed_item("Vehicles & Action Playsets")["title"].lower(), r"\bcars?\b|truck|vehicle")
+
     def test_unknown_interest_seeds_nothing(self):
         self.assertIsNone(main.interest_seed_item("Not a real interest"))
 

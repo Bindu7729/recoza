@@ -41,7 +41,9 @@ function ResultRow({ item, n }: { item: Item; n: number }) {
       <div className="min-w-0">
         <p className="line-clamp-2 text-[15px] font-semibold leading-snug">{item.title}</p>
         <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] text-mute">
-          <span className="inline-flex items-center gap-1"><Star className="size-3.5 fill-gold text-gold" aria-hidden />{item.average_rating} from {item.rating_number.toLocaleString('en-IN')}</span>
+          {item.rating_number ? (
+            <span className="inline-flex items-center gap-1"><Star className="size-3.5 fill-gold text-gold" aria-hidden />{item.average_rating} from {item.rating_number.toLocaleString('en-IN')}</span>
+          ) : <span>No ratings yet</span>}
           <span>{price || 'Price not listed'}</span>
         </p>
       </div>

@@ -24,9 +24,12 @@ export interface Item {
   title: string;
   category: string;
   cluster_name?: string;
-  store: string;
-  average_rating: number;
-  rating_number: number;
+  /** null when the catalog has no data for it; never filled with a made-up value. */
+  store: string | null;
+  average_rating: number | null;
+  rating_number: number | null;
+  /** false for items the source dataset never described (placeholder "Toy Item <ASIN>" title). */
+  has_details?: boolean;
   price: number | null;
   price_formatted?: string;
   community_name?: string;

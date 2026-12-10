@@ -140,7 +140,7 @@ export function InsightsPage() {
       <div className="mt-6 grid gap-6 lg:grid-cols-[1.4fr_1fr]">
         <Card
           title="Long-term memory"
-          description={`Each interaction counts α^Δ, where Δ is how many came after it (α = ${data.alpha.toFixed(2)}). Likes count 1.5×, dislikes 0.`}
+          description="Products you interacted with, recent ones counting most. Likes count extra; products you passed on count for nothing."
         >
           {data.history.length === 0 ? (
             <p className="rounded-lg border border-dashed border-line px-4 py-8 text-center text-sm text-faint">
@@ -161,7 +161,7 @@ export function InsightsPage() {
         </Card>
 
         <div className="space-y-6">
-          <Card title="Community affinity" description="Share of your weighted history in each graph community. Retrieval and scoring lean towards the top ones.">
+          <Card title="Brands you lean towards" description="Groups of products people buy together, named by their top brands. Recommendations lean towards the groups you use most.">
             {data.affinity.length === 0
               ? <p className="text-sm text-faint">No community signal yet.</p>
               : <ul className="space-y-2.5">{data.affinity.map(a => (
@@ -196,7 +196,7 @@ export function InsightsPage() {
       </div>
 
       <p className="mt-6 text-sm text-faint">
-        Diversity λ = {data.lambda.toFixed(2)}. Change α and λ in <Link to="/app/settings/assistant" className="text-brand hover:underline">Settings → AI & recommendations</Link>,
+        Tune how fast older activity fades in <Link to="/app/settings/assistant" className="text-brand hover:underline">Settings → AI & recommendations</Link>,
         or start over in <Link to="/app/settings/privacy" className="text-brand hover:underline">Privacy & data</Link>.
       </p>
     </div>

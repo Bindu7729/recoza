@@ -16,7 +16,7 @@ from pydantic import BaseModel, EmailStr
 from typing import Optional, List, Dict, Any
 
 try:
-    from .engine.graph_engine import GraphEngine, COMMUNITY_NAMES
+    from .engine.graph_engine import GraphEngine
     from .engine.memory import UserMemory
     from .engine.ranking import RecommenderRanker, preference_weights
     from .engine.explainer import RecommendationExplainer
@@ -27,7 +27,7 @@ try:
     from .storage import PersistentStore
     from . import config, supabase_auth
 except (ImportError, ValueError):
-    from engine.graph_engine import GraphEngine, COMMUNITY_NAMES
+    from engine.graph_engine import GraphEngine
     from engine.memory import UserMemory
     from engine.ranking import RecommenderRanker, preference_weights
     from engine.explainer import RecommendationExplainer
@@ -327,10 +327,12 @@ def get_catalog(
     )
 
 @app.get("/api/catalog/{item_id}")
-def get_item_detail(item_id: str, _: str = Depends(require_user)):
+def get_item_detail(item_id: str, user_id: str = Depends(require_user)):
     if item_id not in graph_engine.items_meta:
         raise HTTPException(status_code=404, detail="Item not found")
     item = graph_engine.get_item(item_id)
+    # The page's "Why Recoza suggests it" box: built from this user's history, brand, rating and price.
+    item["explanation"] = explainer.explain_item(item, memory_for(user_id))
     neighbors = graph_engine.get_neighbors(item_id, limit=6)
     return {
         "item": item,
@@ -383,7 +385,8 @@ def chat_with_assistant(req: ChatRequest, request: Request, token_uid: Optional[
     return final
 
 
-CATALOG_SCOPE = ("That isn't in the Recoza catalog, which covers toys and games (2,399 items) plus a small set of "
+TOY_COUNT = sum(1 for m in graph_engine.items_meta.values() if (m.get("category") or "Toys & Games") == "Toys & Games")
+CATALOG_SCOPE = (f"That isn't in the Recoza catalog, which covers toys and games ({TOY_COUNT:,} items) plus a small set of "
                  "laptops, movies, creator gear and audio products.")
 
 WEB_SUGGESTIONS = ["Show cheaper alternatives", "Compare the top two", "Recommend a STEM kit under $50"]
@@ -451,7 +454,12 @@ def suggest_title(message: str, response: dict) -> str:
     """Short chat title from the understood constraints, e.g. 'Laptops under ₹70,000'; falls back to the message."""
     c = response.get("extracted_constraints") or {}
     parts = []
-    label = c.get("category") or DOMAIN_LABELS.get(c.get("domain_type") or "")
+    label = (c.get("category")
+             or ("Educational building sets" if c.get("is_building") and c.get("is_educational") else None)
+             or ("Building sets" if c.get("is_building") else None)
+             or ("STEM toys" if c.get("is_educational") else None)
+             or DOMAIN_LABELS.get(c.get("domain_type") or "")
+             or title_subject(message))
     if label:
         parts.append(label)
     budget = c.get("max_budget")
@@ -460,10 +468,22 @@ def suggest_title(message: str, response: dict) -> str:
     if c.get("target_audience") and not c.get("category"):
         parts.append(f"for {c['target_audience'].split(' & ')[0].lower()}")
     if parts:
-        return " ".join(parts)[:60]
-    words = message.split()
-    title = " ".join(words[:7]) + ("…" if len(words) > 7 else "")
-    return (title[:1].upper() + title[1:])[:60]
+        title = " ".join(parts)[:60]
+    else:
+        words = message.split()
+        title = (" ".join(words[:7]) + ("…" if len(words) > 7 else ""))[:60]
+    return title[:1].upper() + title[1:]
+
+
+TITLE_FILLER = set("""provide give show find get recommend suggest me us my a an the some any best good great top cheap new please
+i want need looking for something""".split())
+
+
+def title_subject(message: str) -> str:
+    """The thing asked about, from the words before the budget: "provide me best phone under 50K" -> "phone"."""
+    head = re.split(r"\b(?:under|below|within|less than|around|budget|for|with)\b", message, maxsplit=1, flags=re.I)[0]
+    words = [w for w in re.findall(r"[A-Za-z][A-Za-z0-9'+-]*", head) if w.lower() not in TITLE_FILLER]
+    return " ".join(words[-3:])
 
 
 def run_pipeline(user_id: str, session_id: str, message: str, refresh: bool = False):
@@ -498,15 +518,17 @@ def run_pipeline(user_id: str, session_id: str, message: str, refresh: bool = Fa
 
     # Relevance gate: never present unrelated catalog items. Out-of-catalog requests go to web search instead.
     constraints = response.get("extracted_constraints") or {}
+    # Checked before catalog relevance: with ~2,400 real product titles, some word of almost any request
+    # ("write", "cricket") matches a toy, so a poem request would otherwise get product cards.
+    if not refresh and not response.get("project_question") and web_search.looks_off_topic(message):
+        return {
+            "reply": "I can help you find products, compare them, or explain how Recoza works, but not with that.",
+            "items": [], "title": response["title"],
+            "suggested_replies": ["Recommend a STEM kit under $50", "Best phone under ₹30,000", "How does Recoza work?"],
+            "llm": {"used": False, "model": None, "mode": "rule"},
+        }, [], True
     if not refresh and not response.get("project_question") and not response.get("clarification_needed") and \
-            web_search.needs_web(message, response.get("items") or [], constraints):
-        if web_search.looks_off_topic(message):
-            return {
-                "reply": "I can help you find products, compare them, or explain how Recoza works, but not with that.",
-                "items": [], "title": response["title"],
-                "suggested_replies": ["Recommend a STEM kit under $50", "Best phone under ₹30,000", "How does Recoza work?"],
-                "llm": {"used": False, "model": None, "mode": "rule"},
-            }, [], True
+            not response.get("follow_up") and web_search.needs_web(message, response.get("items") or [], constraints):
         prefs = store.get_preferences(user_id) if store.is_registered(user_id) else {}
         allowed = assistant.enabled and prefs.get("web_search", True)
         return {
@@ -861,13 +883,13 @@ def auth_config():
 # Each interest on the Personalization page seeds memory with the most-reviewed toy whose title matches it,
 # so picking an interest moves ranking toward that part of the catalog graph.
 INTEREST_KEYWORDS = {
-    "Building & Construction Sets": r"lego|building (set|blocks?|kit)|construction|magna-?tiles|bricks?",
+    "Building & Construction Sets": r"\blego\b|building (set|blocks?|kit)|construction|magna-?tiles|bricks?",
     "Puzzles & Family Board Games": r"puzzle|board game|card game|family game|jigsaw",
-    "STEM & Learning Toys": r"stem|science|coding|robot|educational|learning",
-    "Arts & Creative Crafts": r"art|arts|craft|paint|drawing|crayon|marker|clay|bead",
+    "STEM & Learning Toys": r"\bstem\b|science|coding|robot|educational|learning",
+    "Arts & Creative Crafts": r"\bart\b|arts|craft|paint|drawing|crayon|marker|clay|bead",
     "Pretend Play & Dolls": r"doll|pretend|play kitchen|dress[- ]up|action figure|plush",
-    "Vehicles & Action Playsets": r"car|cars|truck|vehicle|train|hot wheels|race track|remote control|rc",
-    "Outdoor & Active Play": r"outdoor|bubble|water gun|kite|trampoline|scooter|ball|sandbox|swing",
+    "Vehicles & Action Playsets": r"\bcar\b|cars\b|truck|vehicle|train|hot wheels|race track|remote control|\brc\b",
+    "Outdoor & Active Play": r"outdoor|bubble|water gun|kite|trampoline|scooter|ball\b|sandbox|swing",
 }
 
 @lru_cache(maxsize=None)
@@ -887,7 +909,8 @@ def get_user_preferences(user_id: str = Depends(require_user)):
     return {
         "user_id": user_id,
         "preferences": prefs,
-        "memory_affinity": memory.get_community_affinity(graph_engine.item_to_comm)
+        "memory_affinity": (aff := memory.get_community_affinity(graph_engine.item_to_comm)),
+        "community_labels": {str(c): graph_engine.get_community_name(c) for c in aff}
     }
 
 @app.post("/api/user/preferences")
@@ -910,7 +933,8 @@ def save_user_preferences(req: PreferencesUpdateRequest, user_id: str = Depends(
             "message": "Preferences saved successfully.",
             "user": updated_user,
             "preferences": updated_user["preferences"],
-            "memory_affinity": memory.get_community_affinity(graph_engine.item_to_comm)
+            "memory_affinity": (aff := memory.get_community_affinity(graph_engine.item_to_comm)),
+        "community_labels": {str(c): graph_engine.get_community_name(c) for c in aff}
         }
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -1101,7 +1125,7 @@ def get_insights(user_id: str = Depends(require_user)):
             "item_id": it, "title": entry.get("title") or graph_engine.items_meta.get(it, {}).get("title", it),
             "timestamp": entry.get("timestamp"), "weight": round(w, 4),
             "liked": it in memory.liked_items, "disliked": it in memory.disliked_items,
-            "community_id": cid, "community": COMMUNITY_NAMES.get(cid, "General Catalog"),
+            "community_id": cid, "community": graph_engine.get_community_name(cid),
         })
     affinity = memory.get_community_affinity(graph_engine.item_to_comm)
     feedback = store.get_user_feedback(user_id)
@@ -1119,7 +1143,7 @@ def get_insights(user_id: str = Depends(require_user)):
         },
         "history": history[-30:][::-1],  # newest first
         "affinity": sorted(
-            [{"community_id": int(c), "community": COMMUNITY_NAMES.get(int(c), f"Community {c}"), "weight": w} for c, w in affinity.items()],
+            [{"community_id": int(c), "community": graph_engine.get_community_name(int(c)), "weight": w} for c, w in affinity.items()],
             key=lambda a: a["weight"], reverse=True),
         "feedback": feedback[-20:][::-1],
         "recent_queries": [q["query"] for q in memory.conversational_queries[-8:]][::-1],

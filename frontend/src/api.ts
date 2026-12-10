@@ -229,6 +229,8 @@ export async function fetchDemoUsers(): Promise<DemoUser[]> {
 export async function fetchUserPreferences(userId: string): Promise<{
   preferences: UserPreferences
   memory_affinity: Record<number, number>
+  /** Community id -> its top brands, for the learned-memory bars. */
+  community_labels?: Record<string, string>
 }> {
   const res = await apiFetch(`${BASE_URL}/user/preferences?user_id=${encodeURIComponent(userId)}`)
   if (!res.ok) throw new Error('Failed to fetch preferences')
@@ -240,6 +242,7 @@ export async function saveUserPreferences(userId: string, preferences: Partial<U
   user: UserProfile
   preferences: UserPreferences
   memory_affinity: Record<number, number>
+  community_labels?: Record<string, string>
 }> {
   const res = await apiFetch(`${BASE_URL}/user/preferences`, {
     method: 'POST',
@@ -513,6 +516,8 @@ export type LinkCheck = {
   http_status: number | null
   title: string
   final_url: string
+  /** The source page's share image, set only when the page is about this one product. */
+  image?: string
 }
 
 /** Server fetches each link (safely) and reports whether it loads and mentions the product. */

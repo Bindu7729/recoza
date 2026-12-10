@@ -8,6 +8,7 @@ import {
 import { SettingsLayout } from './app/settings/SettingsLayout'
 import { InsightsPage } from './app/InsightsPage'
 import { HistoryPage } from './app/HistoryPage'
+import { WebProductPage } from './app/WebProductPage'
 import { ForgotPasswordPage, ResetPasswordPage } from './components/auth/RecoverPages'
 import { DangerSection, ProfileSection, SecuritySection } from './app/settings/AccountSections'
 import {
@@ -44,6 +45,7 @@ export function App() {
             <Route path="chat/:sessionId" element={<ChatPage />} />
             <Route path="discover" element={<DiscoverPage />} />
             <Route path="items/:itemId" element={<ItemPage />} />
+            <Route path="web-product" element={<WebProductPage />} />
             <Route path="saved" element={<SavedPage tab="saved" />} />
             <Route path="history" element={<HistoryPage />} />
             <Route path="history/:sessionId" element={<HistoryPage />} />

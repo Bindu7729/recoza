@@ -35,8 +35,12 @@ TOKEN = re.compile(r"[a-z0-9]+")
 OFF_TOPIC = re.compile(r"\b(write|compose|poem|poetry|story|essay|joke|lyrics|translate|homework|summari[sz]e|debug|python code|javascript)\b", re.I)
 
 
+# Words that make a request about products even when it also says "write" or "story" ("a toy to learn to write").
+SHOPPING = re.compile(r"\b(recommend|suggest|buy|gift|gifts|toys?|games?|kits?|sets?|books?|under|budget|cheap|best|price)\b", re.I)
+
+
 def looks_off_topic(message: str) -> bool:
-    return bool(OFF_TOPIC.search(message)) and not OUT_OF_CATALOG.search(message)
+    return bool(OFF_TOPIC.search(message)) and not OUT_OF_CATALOG.search(message) and not SHOPPING.search(message)
 
 
 def _host(url: str) -> str:

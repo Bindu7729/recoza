@@ -46,6 +46,7 @@ class RecommenderRanker:
         top_k: int = 4,
         category_filter: str = None,
         community_id_filter: int = None,
+        type_id_filter: int = None,
         max_budget: float = None,
         min_rating: float = 0.0,
         exclusions: list = None,
@@ -133,6 +134,11 @@ class RecommenderRanker:
                 if self.engine.is_audio_tech(meta):
                     candidate_pool.add(it_id)
                 
+        # Scenario E2: a product type the user asked for ("puzzles", "dolls"): its most popular items
+        if type_id_filter is not None:
+            typed = sorted(self.engine.type_to_items.get(type_id_filter, []), key=lambda i: self.engine.item_pop.get(i, 0), reverse=True)
+            candidate_pool.update(typed[:40])
+
         # Scenario E: If specific community filter provided
         if community_id_filter is not None:
             comm_items = self.engine.comm_to_items.get(community_id_filter, [])
@@ -187,6 +193,11 @@ class RecommenderRanker:
                 if req_cat not in cluster_lower and not any(w in cluster_lower for w in req_cat.split()):
                     continue
 
+            # Type filter: only hard-filter when exploring without a specific search query (titles can miss the type)
+            if type_id_filter is not None and not query and len(self.engine.type_to_items.get(type_id_filter, [])) >= top_k:
+                if self.engine.item_type.get(c) != type_id_filter:
+                    continue
+
             # Community ID filter check: only hard-filter by community when exploring without a specific search query
             if community_id_filter is not None and not query:
                 comm_size = len(self.engine.comm_to_items.get(community_id_filter, []))
@@ -195,7 +206,7 @@ class RecommenderRanker:
                         continue
                     
             # Rating constraint
-            if min_rating > 0 and item_data.get('average_rating', 0.0) < min_rating:
+            if min_rating > 0 and (item_data.get('average_rating') or 0.0) < min_rating:
                 continue
                 
             # Budget constraint verification
@@ -211,7 +222,7 @@ class RecommenderRanker:
 
             # Exclusions check
             if exclusions_lower:
-                item_text = f"{item_data.get('title', '')} {item_data.get('store', '')} {item_data.get('cluster_name', '')}".lower()
+                item_text = f"{item_data.get('title', '')} {item_data.get('store') or ''} {item_data.get('cluster_name', '')}".lower()
                 if any(ex in item_text for ex in exclusions_lower):
                     continue
 
@@ -240,6 +251,8 @@ class RecommenderRanker:
             cid = self.engine.item_to_comm.get(c, -1)
             comm_score = user_comms.get(cid, 0.0) / sum_w if weighted_history else 0.5
             if community_id_filter is not None and cid == community_id_filter:
+                comm_score += 0.5
+            if type_id_filter is not None and self.engine.item_type.get(c) == type_id_filter:
                 comm_score += 0.5
             
             # Collaborative Filtering Similarity Score
@@ -282,6 +295,10 @@ class RecommenderRanker:
             verified_bonus = 0.05 if has_connection else -0.10
             
             final_score = affinity_scale * (0.35 * comm_score + 0.30 * cf_score) + q_bonus + rating_scale * rating_bonus + verified_bonus
+            # With a budget, an item whose price we can't check ranks after items confirmed to be within it.
+            # ponytail: flat penalty; if unpriced items still crowd budget answers, exclude them when enough priced ones exist.
+            if max_budget is not None and self.engine.items_meta.get(c, {}).get('price') is None:
+                final_score -= 0.5
             scores[c] = final_score
             score_details[c] = {
                 'comm_score': round(comm_score, 4),

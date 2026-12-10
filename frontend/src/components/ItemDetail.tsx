@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
+import { WhereToBuy } from './WhereToBuy'
+import { ProductImage } from '../landing/kit'
 import { ArrowLeft, Star, Sparkles, GitFork, ThumbsUp, ThumbsDown, ArrowUpRight, ShieldCheck, Bookmark, Layers } from 'lucide-react'
 import { Item } from '../types'
 import { fetchItemDetail } from '../api'
@@ -19,6 +21,7 @@ export const ItemDetail: React.FC<ItemDetailProps> = ({
   isSaved = false,
   onToggleSave
 }) => {
+  const navigate = useNavigate()
   const [item, setItem] = useState<Item | null>(null)
   const [notFound, setNotFound] = useState(false)
   const [neighbors, setNeighbors] = useState<Item[]>([])
@@ -56,37 +59,24 @@ export const ItemDetail: React.FC<ItemDetailProps> = ({
 
   return (
     <div className="mx-auto max-w-4xl px-5 sm:px-8 py-8">
-      <Link to="/app/discover" className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
-        <ArrowLeft className="size-4" aria-hidden /> Back to Discover
-      </Link>
+      {/* Back to wherever the product was opened from: chat, Discover, Saved or History. */}
+      <button onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/app/discover'))} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink cursor-pointer">
+        <ArrowLeft className="size-4" aria-hidden /> Back
+      </button>
       <div className="aurora-card rounded-2xl p-6 sm:p-8 relative">
 
         {/* Product Image & Badges */}
         <div className="flex flex-col sm:flex-row gap-5 mb-5">
           <div className="w-full sm:w-48 h-48 rounded-2xl bg-surface border border-line shrink-0 overflow-hidden relative flex items-center justify-center p-2">
-            {item.image_url ? (
-              <img
-                src={item.image_url}
-                alt={item.title}
-                className="w-full h-full object-contain"
-                onError={(e) => {
-                  const target = e.currentTarget
-                  target.style.display = 'none'
-                  const sibling = target.nextElementSibling as HTMLElement
-                  if (sibling) sibling.style.display = 'flex'
-                }}
-              />
-            ) : null}
-            <div
-              style={{ display: item.image_url ? 'none' : 'flex' }}
-              className="flex-col items-center justify-center text-faint gap-1 text-center"
-            >
-              <Layers className="w-8 h-8 text-brand/40" />
-              <span className="text-[11px] text-muted">Image unavailable</span>
-            </div>
-            <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded text-[11px] font-mono bg-ink/40 text-brand border border-brand/30 backdrop-blur-sm">
-              ASIN: {item.item_id}
-            </span>
+            <ProductImage
+              src={item.image_url} alt={item.title} className="w-full h-full object-contain"
+              fallback={
+                <span className="flex flex-col items-center justify-center gap-1 text-center text-faint">
+                  <Layers className="w-8 h-8" aria-hidden />
+                  <span className="text-[12px]">No photo in the catalog data</span>
+                </span>
+              }
+            />
           </div>
 
           <div className="flex-1 flex flex-col justify-between">
@@ -96,12 +86,11 @@ export const ItemDetail: React.FC<ItemDetailProps> = ({
                 <span className="text-[11px] font-bold text-brand bg-brand-soft/70 border border-brand/30 px-3 py-1 rounded-full uppercase tracking-wider">
                   {item.category}
                 </span>
-                <span className="text-[11px] font-medium text-muted bg-surface border border-line px-3 py-1 rounded-full">
-                  Store: {item.store || 'Verified Catalog Store'}
-                </span>
-                <span className="text-[11px] font-mono text-brand bg-brand-soft/70 border border-brand/30 px-3 py-1 rounded-full">
-                  Louvain #{item.community_id}
-                </span>
+                {item.store && (
+                  <span className="text-[11px] font-medium text-muted bg-surface border border-line px-3 py-1 rounded-full">
+                    {item.store}
+                  </span>
+                )}
               </div>
 
               {/* Title */}
@@ -114,8 +103,8 @@ export const ItemDetail: React.FC<ItemDetailProps> = ({
             <div className="flex items-center gap-4 text-sm text-muted pt-2 border-t border-line">
               <div className="flex items-center gap-1.5 text-warning">
                 <Star className="w-4 h-4 fill-current" />
-                <span className="font-bold text-ink">{item.average_rating || 4.7}</span>
-                <span className="text-xs text-muted">({item.rating_number?.toLocaleString() || '150+'} ratings)</span>
+                <span className="font-bold text-ink">{item.average_rating || '–'}</span>
+                <span className="text-xs text-muted">{item.rating_number ? `(${item.rating_number.toLocaleString()} ratings)` : '(no ratings yet)'}</span>
               </div>
               <span>•</span>
               <div className={`text-base font-mono font-bold ${displayPrice === 'Price unavailable' ? 'text-muted text-xs italic' : 'text-brand'}`}>
@@ -125,17 +114,20 @@ export const ItemDetail: React.FC<ItemDetailProps> = ({
           </div>
         </div>
 
+        <div className="mb-5 rounded-2xl border-[1.5px] border-line bg-app p-4">
+          <WhereToBuy name={item.title} itemId={item.item_id} />
+        </div>
+
         {/* Graph Reasoning */}
         <div className="p-4 rounded-2xl bg-surface border border-brand/30 mb-4 space-y-2">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-bold text-brand">
               <ShieldCheck className="w-4 h-4 text-brand" />
-              <span>{item.explanation?.trust_badge || "GraphRAG-MAR Ranking Explanation"}</span>
+              <span>Why Recoza suggests it</span>
             </div>
-            <span className="text-[11px] font-mono text-faint">Louvain Modularity Grounded</span>
           </div>
           <p className="text-xs text-muted leading-relaxed">
-            {item.explanation?.primary_reason || "Ranked via community graph topology, user recency memory, and MMR diversification."}
+            {item.explanation?.primary_reason || "A popular pick in the Recoza catalog."}
           </p>
           {item.explanation?.community_context && (
             <p className="text-[11px] text-brand-strong leading-relaxed">
@@ -157,7 +149,7 @@ export const ItemDetail: React.FC<ItemDetailProps> = ({
           {/* Limitations Notice */}
           {item.explanation?.limitations && (
             <div className="pt-2 border-t border-line/70 flex items-start gap-1.5 text-[11px] text-muted">
-              <span className="text-warning font-bold shrink-0">Note:</span>
+              <span className="text-warning font-bold shrink-0">Check before buying:</span>
               <span>{item.explanation.limitations}</span>
             </div>
           )}
@@ -167,12 +159,12 @@ export const ItemDetail: React.FC<ItemDetailProps> = ({
         <div className="mb-6">
           <h4 className="text-xs font-bold text-muted uppercase tracking-wider mb-3 flex items-center gap-2">
             <GitFork className="w-4 h-4 text-brand" />
-            <span>Topological Co-occurrence Neighbors (Dataset Edges)</span>
+            <span>People who bought this also bought</span>
           </h4>
 
           {loadingNeighbors ? (
             <div className="text-xs text-muted animate-pulse py-3">
-              Traversing 63,745 graph edges...
+              Loading…
             </div>
           ) : neighbors.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -183,14 +175,14 @@ export const ItemDetail: React.FC<ItemDetailProps> = ({
                     <span className="text-xs font-bold text-ink block truncate">{nb.title}</span>
                     <div className="flex items-center justify-between text-[11px] text-muted mt-1">
                       <span className={nbPrice === 'Price unavailable' ? 'italic' : ''}>{nbPrice}</span>
-                      <span className="text-brand">Cluster #{nb.community_id}</span>
+                      <span className="truncate pl-2 text-brand">{nb.category}</span>
                     </div>
                   </Link>
                 )
               })}
             </div>
           ) : (
-            <p className="text-xs text-faint">Connected across multi-hop graph paths.</p>
+            <p className="text-xs text-faint">No purchase data links this product to others yet.</p>
           )}
         </div>
 

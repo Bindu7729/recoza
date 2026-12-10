@@ -100,7 +100,7 @@ export const PreferenceSetup: React.FC<PreferenceSetupProps> = ({ user, onComple
               </span>
             </div>
             <p className="text-xs text-muted mb-4">
-              Grounds your initial dynamic memory vector in corresponding knowledge graph communities:
+              Pick what they're into. You can change this any time in Settings.
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -201,7 +201,7 @@ export const PreferenceSetup: React.FC<PreferenceSetupProps> = ({ user, onComple
                   className="w-full h-1.5 bg-line rounded-lg appearance-none cursor-pointer"
                 />
                 <span className="text-[11px] text-faint mt-2 block leading-tight">
-                  MMR graph diversity
+                  More variety in results
                 </span>
               </div>
             </div>

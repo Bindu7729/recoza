@@ -125,13 +125,14 @@ export function PersonalizationSection() {
   const saved = tuningOf(user.preferences)
   const [t, setT] = useState<Tuning>(saved)
   const [affinity, setAffinity] = useState<Record<string, number> | null>(null)
+  const [labels, setLabels] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [st, setSt] = useState<St>(idle)
   const dirty = !sameTuning(t, saved)
   const set = (patch: Partial<Tuning>) => { setT(x => ({ ...x, ...patch })); setSt(idle) }
 
   useEffect(() => {
-    fetchUserPreferences(user.user_id).then(d => setAffinity(d.memory_affinity || {})).catch(() => setAffinity({}))
+    fetchUserPreferences(user.user_id).then(d => { setAffinity(d.memory_affinity || {}); setLabels(d.community_labels || {}) }).catch(() => setAffinity({}))
   }, [user.user_id])
 
   const save = async () => {
@@ -143,6 +144,7 @@ export function PersonalizationSection() {
       })
       setUser(r.user)
       if (r.memory_affinity) setAffinity(r.memory_affinity)
+      if (r.community_labels) setLabels(r.community_labels)
       setSt({ kind: 'ok', text: 'Saved' })
     } catch (e) { setSt({ kind: 'error', text: errText(e) }) }
     finally { setBusy(false) }
@@ -192,7 +194,7 @@ export function PersonalizationSection() {
             <Slider label="Familiarity" value={t.familiarity} format={v => `${v}%`} onChange={v => set({ familiarity: v })}
               hint="Well-reviewed, popular picks." />
             <Slider label="Discovery" value={t.discovery} format={v => `${v}%`} onChange={v => set({ discovery: v })}
-              hint="Variety across communities (MMR). Same as λ in AI & recommendations." />
+              hint="Mix in products from outside your usual brands and types." />
           </div>
           <div className="mt-6 border-t-[1.5px] border-line pt-5">
             <Slider label="Toy budget ceiling" value={t.maxPrice} min={20} max={250} step={5} format={v => `$${v}`} onChange={v => set({ maxPrice: v })}
@@ -202,7 +204,7 @@ export function PersonalizationSection() {
 
         <SettingsCard
           title="What Recoza has learned"
-          description={<>Built from your likes, saves and interests. Older signals fade with memory decay α = <span className="font-mono">{(user.preferences.memory_decay ?? 0.85).toFixed(2)}</span>, which you can change in <Link to="../assistant" className="font-medium text-accent-ink underline">AI & recommendations</Link>.</>}
+          description={<>Built from your likes, saves and interests, grouped by the brands people buy together. Recent activity counts most; change how fast it fades in <Link to="../assistant" className="font-medium text-accent-ink underline">AI & recommendations</Link>.</>}
         >
           {affinity === null ? (
             <div className="space-y-3" aria-busy="true">{[0, 1, 2].map(i => <div key={i} className="h-5 rounded bg-surface-muted animate-pulse" />)}</div>
@@ -213,8 +215,8 @@ export function PersonalizationSection() {
           ) : (
             <ul className="space-y-3">
               {ranked.map(([cid, w]) => (
-                <li key={cid} className="grid grid-cols-[7.5rem_1fr_3rem] items-center gap-3 text-sm">
-                  <span className="text-muted">Community #{cid}</span>
+                <li key={cid} className="grid grid-cols-[minmax(0,14rem)_1fr_3rem] items-center gap-3 text-sm">
+                  <span className="truncate text-muted" title={labels[cid]}>{labels[cid] || "Mixed brands"}</span>
                   <span className="h-2.5 overflow-hidden rounded-full bg-surface-muted">
                     <span className="block h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${Math.max(3, w * 100)}%` }} />
                   </span>

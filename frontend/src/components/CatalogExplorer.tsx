@@ -19,7 +19,6 @@ export const CatalogExplorer: React.FC<CatalogExplorerProps> = ({
   // Filters
   const [search, setSearch] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('all')
-  const [selectedCommunity, setSelectedCommunity] = useState<number | null>(null)
   const [page, setPage] = useState(0)
   const limit = 12
 
@@ -29,7 +28,7 @@ export const CatalogExplorer: React.FC<CatalogExplorerProps> = ({
 
   useEffect(() => {
     loadItems()
-  }, [search, selectedCategory, selectedCommunity, page])
+  }, [search, selectedCategory, page])
 
   const loadItems = async () => {
     setLoading(true)
@@ -37,7 +36,6 @@ export const CatalogExplorer: React.FC<CatalogExplorerProps> = ({
       const data = await fetchCatalog({
         q: search,
         category: selectedCategory,
-        community_id: selectedCommunity !== null ? selectedCommunity : undefined,
         limit,
         offset: page * limit
       })
@@ -56,7 +54,7 @@ export const CatalogExplorer: React.FC<CatalogExplorerProps> = ({
     <div className="mx-auto max-w-6xl px-4 md:px-8 pt-6 pb-12 md:pt-10">
       <div className="flex flex-col">
         <PageHeader eyebrow="The catalog" title="Discover">
-          Browse the catalog by community, category and rating. Open any product to see its graph neighbours.
+          Browse every product by type. Open one to see its details and what people buy with it.
         </PageHeader>
 
         {/* Filter Bar */}
@@ -74,13 +72,13 @@ export const CatalogExplorer: React.FC<CatalogExplorerProps> = ({
 
           <div className="sm:col-span-6 flex gap-2">
             <select
-              value={selectedCommunity ?? ''}
-              onChange={e => { setSelectedCommunity(e.target.value ? Number(e.target.value) : null); setPage(0); }}
+              value={selectedCategory} aria-label="Product type"
+              onChange={e => { setSelectedCategory(e.target.value); setPage(0); }}
               className="flex-1 bg-surface border border-line rounded-2xl px-3 py-2.5 text-xs text-ink focus:outline-none focus:border-brand/30 cursor-pointer"
             >
-              <option value="" className="bg-app">All 14 Communities</option>
-              {Array.from({ length: 14 }).map((_, i) => (
-                <option key={i} value={i} className="bg-app">Community #{i}</option>
+              <option value="all" className="bg-app">All product types</option>
+              {categories.map(c => (
+                <option key={c} value={c} className="bg-app">{c}</option>
               ))}
             </select>
           </div>
@@ -91,11 +89,11 @@ export const CatalogExplorer: React.FC<CatalogExplorerProps> = ({
           {loading ? (
             <div className="py-20 text-center">
               <div className="inline-block w-6 h-6 border-2 border-brand border-t-transparent rounded-full animate-spin mb-2" />
-              <p className="text-xs text-brand">Filtering catalog...</p>
+              <p className="text-xs text-brand">Loading…</p>
             </div>
           ) : items.length === 0 ? (
             <div className="py-20 text-center text-muted text-xs">
-              No items match this filter criteria.
+              Nothing matches that. Try a different word or product type.
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
@@ -107,19 +105,22 @@ export const CatalogExplorer: React.FC<CatalogExplorerProps> = ({
                 >
                   <div>
                     <div className="flex items-center justify-between text-[11px] text-brand mb-1.5 font-mono">
-                      <span>Cluster #{item.community_id}</span>
-                      <span className="font-bold text-ink">{item.price_formatted || (item.price != null ? `$${item.price.toFixed(2)}` : 'Price unavailable')}</span>
+                      <span className="truncate">{item.category}</span>
+                      {item.price != null && <span className="shrink-0 font-bold text-ink">{item.price_formatted || `$${item.price.toFixed(2)}`}</span>}
                     </div>
                     <h4 className="text-xs font-bold text-ink group-hover:text-brand transition-colors line-clamp-2 mb-2 leading-snug">
                       {item.title}
                     </h4>
                   </div>
                   <div className="flex items-center justify-between text-[11px] text-muted pt-2 border-t border-line/70">
-                    <div className="flex items-center gap-1 text-warning">
-                      <Star className="w-3 h-3 fill-current" />
-                      <span>{item.average_rating || 4.6}</span>
-                    </div>
-                    <span className="text-[11px] text-faint">Degree: {item.degree || 12}</span>
+                    {item.average_rating ? (
+                      <div className="flex items-center gap-1 text-warning">
+                        <Star className="w-3 h-3 fill-current" />
+                        <span>{item.average_rating}</span>
+                        {item.rating_number ? <span className="text-faint">({item.rating_number.toLocaleString()})</span> : null}
+                      </div>
+                    ) : <span className="text-faint">No ratings</span>}
+                    {item.store && <span className="truncate pl-2 text-[11px] text-faint">{item.store}</span>}
                   </div>
                 </div>
               ))}

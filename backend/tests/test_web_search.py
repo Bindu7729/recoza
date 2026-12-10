@@ -84,6 +84,11 @@ class WebSearchTest(unittest.TestCase):
         self.assertTrue(final)
         self.assertEqual(resp["items"], [])
 
+    def test_shopping_request_with_write_is_not_off_topic(self):
+        self.assertTrue(web_search.looks_off_topic("Write me a poem about cricket"))
+        self.assertFalse(web_search.looks_off_topic("Recommend a toy that helps kids learn to write"))
+        self.assertFalse(web_search.looks_off_topic("story books for a 5 year old"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

@@ -1,5 +1,5 @@
 /** Shared pieces of the landing page: the guest engine call, product images, prices. Motion and buttons live in motion.tsx. */
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { Item, WebProduct, WebSource } from '../types'
 
 export type Stats = { retrieved: number; verified: number; shortlisted: number; chosen: number }
@@ -41,9 +41,10 @@ export function askEngine(message: string, mode: 'products' | 'full' = 'products
 }
 
 /** A product photo that disappears when the source serves nothing (Amazon returns a 1px image for many items). */
-export function ProductImage({ src, alt, className = '' }: { src?: string | null; alt: string; className?: string }) {
+/** Amazon answers a missing image with a 1x1 GIF and HTTP 200, so a tiny "loaded" image counts as failed too. */
+export function ProductImage({ src, alt, className = '', fallback = null }: { src?: string | null; alt: string; className?: string; fallback?: ReactNode }) {
   const [failed, setFailed] = useState(false)
-  if (!src || failed) return null
+  if (!src || failed) return <>{fallback}</>
   return (
     <img
       src={src} alt={alt} loading="lazy" decoding="async"

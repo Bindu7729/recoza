@@ -8,12 +8,12 @@ import re
 from typing import Optional, List, Dict, Any
 
 try:
-    from .graph_engine import GraphEngine, COMMUNITY_NAMES
+    from .graph_engine import GraphEngine, TYPE_NAMES
     from .memory import UserMemory
     from .ranking import RecommenderRanker, preference_weights
     from .explainer import RecommendationExplainer
 except (ImportError, ValueError):
-    from engine.graph_engine import GraphEngine, COMMUNITY_NAMES
+    from engine.graph_engine import GraphEngine, TYPE_NAMES
     from engine.memory import UserMemory
     from engine.ranking import RecommenderRanker, preference_weights
     from engine.explainer import RecommendationExplainer
@@ -134,11 +134,12 @@ class ConversationalAgent:
         if any(w in t_low for w in ['building', 'build', 'lego', 'brick', 'block', 'construct', 'tower', 'stack']):
             constraints['is_building'] = True
 
-        # 3. Community / Category extraction
-        for cid, kws in CATEGORY_KEYWORDS.items():
-            if any(re.search(r'\b' + re.escape(kw) + r'\b', t_low) for kw in kws):
+        # 3. Product type (toys only): "laptop for coding" must not become STEM toys because of "coding".
+        toy_types = CATEGORY_KEYWORDS if constraints['domain_type'] in (None, 'toys', 'games') else {}
+        for cid, kws in toy_types.items():
+            if any(re.search(r'\b' + re.escape(kw) + r'(?:s|es)?\b', t_low) for kw in kws):  # "dolls", "puzzles"
                 constraints['category_id'] = cid
-                constraints['category_name'] = COMMUNITY_NAMES.get(cid)
+                constraints['category_name'] = TYPE_NAMES.get(cid)
                 break
 
         # 4. Quality & Rating preference
@@ -198,7 +199,8 @@ class ConversationalAgent:
         is_similar_request = any(p in t_low for p in ['something similar', 'similar items', 'more like this', 'like the first', 'like the second', 'more like'])
         is_remove_request = any(p in t_low for p in ['remove that', 'remove option', 'don\'t like option', 'not that one', 'dismiss that', 'don\'t show this'])
         is_why_request = any(p in t_low for p in ['why did you recommend', 'why this', 'explain why', 'reason for this', 'how does this match'])
-        is_category_ban_request = any(p in t_low for p in ['don\'t show this category', 'no more of this category', 'different category'])
+        is_category_ban_request = any(p in t_low for p in ['don\'t show this category', 'no more of this category', 'different category',
+                                                            'something different', 'another category'])
         
         # Follow-up Refinements
         is_edu_refinement = any(p in t_low for p in ['only educational', 'educational ones', 'make them educational', 'focus on learning', 'only stem', 'stem only']) and is_short_msg
@@ -214,25 +216,25 @@ class ConversationalAgent:
                 new_budget = max(40000.0, round(curr_budget * 0.85, -3))
                 session['max_budget'] = new_budget
                 memory.update_session(session_id, max_budget=new_budget)
-                reply_prefix = f"Adjusted your budget filter to **under INR {new_budget:,.0f}**. Here are more budget-conscious options from the catalog:"
+                reply_prefix = f"Lowered the budget to **₹{new_budget:,.0f}**. Here's what fits:"
             else:
                 curr_budget = curr_budget or 50.0
                 new_budget = max(15.0, round(curr_budget * 0.70, 2))
                 session['max_budget'] = new_budget
                 memory.update_session(session_id, max_budget=new_budget)
-                reply_prefix = f"Adjusted your budget filter to **under ${new_budget:.2f}**. Here are budget-conscious options from the catalog:"
+                reply_prefix = f"Lowered the budget to **${new_budget:.2f}**. Here's what fits:"
             
         elif is_quality_request:
             session['min_rating'] = 4.8
             memory.update_session(session_id, min_rating=4.8)
-            reply_prefix = "Prioritizing top-tier products with **4.8+ star ratings** and verified customer reviews. Here are the highest-quality candidates:"
+            reply_prefix = "Only showing products rated **4.8★ or higher**:"
 
         elif is_similar_request and last_items:
             target_item = last_items[0]
             if 'second' in t_low and len(last_items) > 1:
                 target_item = last_items[1]
             similar_to_id = target_item['item_id']
-            reply_prefix = f"Exploring items with strong topological co-occurrence to **'{target_item['title'][:40]}...'**:"
+            reply_prefix = f"Products people often buy along with **{target_item['title'].split(',')[0][:60]}**:"
             
         elif is_remove_request and last_items:
             remove_idx = 0
@@ -243,33 +245,43 @@ class ConversationalAgent:
             item_to_remove = last_items[remove_idx]
             session_negative_items.add(item_to_remove['item_id'])
             memory.add_feedback(item_to_remove['item_id'], 'dislike', reason='conversational_removal')
-            reply_prefix = f"Removed **'{item_to_remove['title'][:35]}...'** from consideration. Here are alternative candidates selected from other clusters:"
+            reply_prefix = f"Removed **{item_to_remove['title'].split(',')[0][:50]}**. Here are some alternatives:"
 
         elif is_category_ban_request:
             curr_cid = session.get('category_constraint')
             if curr_cid is not None:
-                ban_name = COMMUNITY_NAMES.get(curr_cid, "this category")
+                ban_name = TYPE_NAMES.get(curr_cid, "this category")
                 session['exclusions'].add(ban_name.lower())
                 session['category_constraint'] = None
-                reply_prefix = f"Understood! Banning **{ban_name}** from future suggestions. Here are options from different categories:"
+                reply_prefix = f"Got it, no more **{ban_name}**. Here's something different:"
             else:
-                reply_prefix = "Switched categories. Here are diverse recommendations across different catalog clusters:"
+                # No category was set: switch to the most stocked product type the last answer didn't show.
+                shown = {self.engine.item_type.get(it['item_id']) for it in (last_items or [])}
+                options = sorted((t for t in self.engine.type_to_items if t not in shown and t < 14),
+                                 key=lambda t: len(self.engine.type_to_items[t]), reverse=True)
+                if options:
+                    session['category_constraint'] = options[0]
+                    session['last_query'] = TYPE_NAMES[options[0]]
+                    reply_prefix = f"Here are some **{TYPE_NAMES[options[0]]}** instead:"
+                else:
+                    reply_prefix = "Here's a mix from other kinds of products:"
 
         elif is_why_request and last_items:
             top_it = last_items[0]
             exp = self.explainer.explain_item(top_it, memory, session)
             return {
-                'reply': f"### Why **{top_it['title']}** was recommended:\n\n- **Primary Reason:** {exp['primary_reason']}\n- **Community Context:** {exp['community_context']}\n- **Graph Trace:** {exp['graph_path']}\n- **Rating Quality:** {top_it.get('average_rating')}★ across {top_it.get('rating_number', 0):,} verified reviews.",
+                'reply': f"### Why **{top_it['title'].split(',')[0]}**\n\n{exp['primary_reason']}\n\n- {exp['community_context']}\n- {exp['graph_path']}" + (f"\n- Check before buying: {exp['limitations']}" if exp['limitations'] else ""),
                 'items': [top_it],
+                'follow_up': True,  # about the previous answer: never re-routed to web search
                 'clarification_needed': False,
-                'suggested_replies': ["Show cheaper options", "Show something similar", "Try another category"],
+                'suggested_replies': ["Show cheaper options", "More like the first one", "Something different"],
                 'memory_summary': memory.to_dict(self.engine.item_to_comm)
             }
         elif is_edu_refinement:
             session['is_educational'] = True
-            reply_prefix = "Refining recommendations to focus strictly on verified **educational & STEM learning** items:"
+            reply_prefix = "Only showing **educational and STEM** picks now:"
         elif is_count_request:
-            reply_prefix = f"Here are your updated recommendations based on your active criteria:"
+            reply_prefix = "Here's the updated list:"
 
         # -------------------------------------------------------------
         # STEP 2: Constraint Extraction & Ambiguity Handling
@@ -282,12 +294,13 @@ class ConversationalAgent:
         )
 
         # Check if user message is a simple greeting or completely ambiguous
-        is_greeting = any(w in t_low for w in ['hello', 'hi', 'hey', 'start', 'greetings']) and len(text.split()) <= 2
+        # Whole words only: "something" contains "hi".
+        is_greeting = bool(re.search(r'\b(hello|hi|hey|start|greetings)\b', t_low)) and len(text.split()) <= 2
         is_vague = text.strip() in ['recommend something', 'show me items', 'what do you have', 'good options', 'i need something']
         
         if is_greeting:
             return {
-                'reply': "Hello! I'm your Recoza personalized recommendation advisor. I can help you discover items from our verified Amazon Toys & Games catalog grounded in 14 community clusters. What kind of items are you looking for today?",
+                'reply': "Hi! Tell me what you're shopping for: who it's for, what they're into, and roughly what you want to spend.",
                 'items': [],
                 'clarification_needed': True,
                 'suggested_replies': [
@@ -301,7 +314,7 @@ class ConversationalAgent:
             
         if is_vague and not session.get('category_constraint') and not session.get('domain_type'):
             return {
-                'reply': "I'd love to help! To give you the most accurate recommendations from our 2,399 verified catalog items, could you share what category or age group you're shopping for?",
+                'reply': "Happy to help. Who is it for, and what are they into? A rough budget helps too.",
                 'items': [],
                 'clarification_needed': True,
                 'suggested_replies': [
@@ -358,7 +371,8 @@ class ConversationalAgent:
 
         # For follow-ups like "Only educational ones" or "Show five options", reuse prior substantive query if message is brief
         query_text = text
-        if ((is_edu_refinement or is_count_request or is_cheaper_request or is_quality_request) and len(text.split()) <= 4) or is_exclusion_refinement:
+        if ((is_edu_refinement or is_count_request or is_cheaper_request or is_quality_request) and len(text.split()) <= 4) \
+                or is_exclusion_refinement or is_category_ban_request:
             if session.get('last_query'):
                 query_text = session['last_query']
 
@@ -366,7 +380,7 @@ class ConversationalAgent:
             memory=memory,
             query=query_text,
             top_k=top_k,
-            community_id_filter=target_cid,
+            type_id_filter=target_cid,
             max_budget=target_budget,
             min_rating=min_rat,
             exclusions=excl_list,
@@ -390,7 +404,7 @@ class ConversationalAgent:
                 seen_asins.add(asin)
                 exp = self.explainer.explain_item(it, memory, {
                     'query': query_text,
-                    'category': COMMUNITY_NAMES.get(target_cid, ''),
+                    'category': TYPE_NAMES.get(target_cid, ''),
                     'max_budget': target_budget,
                     'domain_type': domain_type,
                     'is_educational': is_edu,
@@ -443,42 +457,48 @@ class ConversationalAgent:
         # -------------------------------------------------------------
         # STEP 4: Formulate Natural Language Response
         # -------------------------------------------------------------
-        cat_name = COMMUNITY_NAMES.get(target_cid)
+        cat_name = TYPE_NAMES.get(target_cid)
         if target_budget:
-            budget_str = f" under INR {target_budget:,.0f}" if target_budget >= 1000 else f" under ${target_budget:.2f}"
+            budget_str = f" under ₹{target_budget:,.0f}" if target_budget >= 1000 else f" under ${target_budget:,.0f}"
         else:
             budget_str = ""
-        
+
+        n = len(verified_items)
+        picks = f"{n} pick{'s' if n != 1 else ''}"
         if reply_prefix:
             reply = reply_prefix
         elif domain_type == 'laptops':
-            reply = f"Here are verified recommendations for **lightweight programming laptops**{budget_str}, ranked by developer performance, screen quality, and battery life:"
+            reply = f"Here are {picks} for **laptops**{budget_str}, best match first:"
         elif domain_type == 'movies':
-            reply = f"Here are top-rated **cinematic recommendations** matching your preferences, ranked by critical acclaim and narrative depth:"
+            reply = f"Here are {picks} for **movies** you might like:"
         elif domain_type == 'photography':
-            reply = f"Here are highly recommended **photography & creator gear items**{budget_str}:"
+            reply = f"Here are {picks} for **photography and creator gear**{budget_str}:"
         elif domain_type == 'audio_tech':
-            reply = f"Here are top-rated **audio and productivity hardware items**{budget_str}:"
+            reply = f"Here are {picks} for **audio and desk tech**{budget_str}:"
         elif domain_type == 'games':
-            reply = f"Here are verified recommendations for **games & tabletop puzzles**{budget_str}, ranked by graph connectivity and customer reviews:"
+            reply = f"Here are {picks} for **games and puzzles**{budget_str}:"
         elif is_edu and is_bld:
-            reply = f"Here are top verified **educational building & STEM toys**{budget_str}, ranked via community graph topology:"
+            reply = f"Here are {picks} for **educational building sets**{budget_str}:"
         elif cat_name:
-            reply = f"Here are verified recommendations in **{cat_name}**{budget_str}, ranked via community graph topology and your active preference vector:"
+            reply = f"Here are {picks} in **{cat_name}**{budget_str}:"
         elif target_budget:
-            reply = f"Here are top-rated recommendations matching your criteria{budget_str}, balanced for quality and diversity:"
+            reply = f"Here are {picks}{budget_str}, best match first:"
         else:
-            reply = f"Based on your request '{text}', here are {len(verified_items)} personalized recommendations with grounded explanations:"
+            reply = f"Here are {picks}, best match first:"
 
-        suggested = [
-            "Show cheaper options",
-            "I prefer higher ratings",
-            "Show something similar",
-            "Try another category"
-        ]
+        # Follow-ups that fit this answer (each phrase is one the agent understands, see is_*_request above)
+        suggested = []
+        if any(it.get('price') is not None for it in verified_items):
+            suggested.append("Show cheaper options")
+        if min_rat < 4.5:
+            suggested.append("I prefer higher ratings")
+        if verified_items:
+            suggested.append("More like the first one")
+        suggested.append("Something different")
 
         return {
             'reply': reply,
+            'follow_up': bool(reply_prefix),  # cheaper / similar / different / remove: refines the previous answer
             'category_detected': cat_name or (domain_type.capitalize() if domain_type else None),
             'items': verified_items,
             'clarification_needed': False,

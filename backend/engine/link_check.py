@@ -8,6 +8,7 @@ For each URL the server fetches the page (safely) and reports:
                 'broken'    404 / DNS failure / timeout
                 'unsafe'    not http(s), or points at a private/internal address (never fetched)
   site_type     'official' (brand's own domain), 'retailer', 'review', or 'other'
+  image         the page's share image (og:image), only when the page is about this one product
 
 Safety: only http(s); every hostname (including each redirect target) must resolve to public IP addresses;
 6 s timeout; at most 400 KB read; results cached for an hour.
@@ -31,6 +32,8 @@ MAX_BYTES = 400_000
 CACHE_TTL_S = 3600
 _cache: dict = {}
 TOKEN = re.compile(r"[a-z0-9]+")
+# Titles of round-up articles ("Best phones under Rs 50,000"): their share image is a banner, not the product.
+LISTY = re.compile(r"\b(best|top|vs|versus|under|compared?|list|deals)\b", re.I)
 
 
 def _host(url: str) -> str:
@@ -78,12 +81,44 @@ def site_type(url: str, brand: str = "") -> str:
     return "other"
 
 
-def _mentions(text: str, name: str) -> bool:
-    want = {t for t in TOKEN.findall(name.lower()) if len(t) >= 2 and t not in {"gb", "the", "and", "with"}}
+def _mentions(text: str, name: str, ratio: float = 0.6) -> bool:
+    # "5G"/"4G" are often left out of captions and titles; they don't tell models apart.
+    want = {t for t in TOKEN.findall(name.lower()) if len(t) >= 2 and t not in {"gb", "the", "and", "with", "5g", "4g"}}
     if not want:
         return False
     have = set(TOKEN.findall(text))
-    return len(want & have) / len(want) >= 0.6
+    return len(want & have) / len(want) >= ratio
+
+
+def _share_image(body: str, base: str) -> str:
+    """og:image (or twitter:image) as an absolute https URL, or ''."""
+    for prop in ("og:image:secure_url", "og:image", "twitter:image"):
+        tag = re.search(r"<meta[^>]+(?:property|name)=[\"']%s[\"'][^>]*>" % re.escape(prop), body, re.I)
+        content = tag and re.search(r"content=[\"']([^\"']+)", tag.group(0), re.I)
+        if content:
+            src = urllib.parse.urljoin(base, html.unescape(content.group(1).strip()))
+            if src.startswith("https://"):
+                return src
+    return ""
+
+
+IMG_TAG = re.compile(r"<img\b[^>]*>", re.I)
+
+
+def _named_image(body: str, base: str, name: str) -> str:
+    """On a round-up page, the photo whose alt text names this exact product (every word of it), or ''."""
+    for tag in IMG_TAG.findall(body):
+        alt = re.search(r"alt=[\"']([^\"']+)", tag, re.I)
+        if not alt or not _mentions(html.unescape(alt.group(1)).lower(), name, ratio=1.0):
+            continue
+        # Lazy-loaded pages keep the real address in data-src; src may be a placeholder.
+        for attr in ("data-src", "data-lazy-src", "src"):
+            src = re.search(r"\s%s=[\"']([^\"']+)" % attr, tag, re.I)
+            if src and not src.group(1).startswith("data:"):
+                url = urllib.parse.urljoin(base, html.unescape(src.group(1).strip()))
+                if url.startswith("https://"):
+                    return url
+    return ""
 
 
 def check_link(url: str, name: str = "", brand: str = "") -> dict:
@@ -92,7 +127,7 @@ def check_link(url: str, name: str = "", brand: str = "") -> dict:
     if hit and time.time() - hit[0] < CACHE_TTL_S:
         return hit[1]
     result = {"url": url, "host": _host(url).removeprefix("www."), "site_type": site_type(url, brand),
-              "https": url.startswith("https://"), "status": "broken", "http_status": None, "title": "", "final_url": url}
+              "https": url.startswith("https://"), "status": "broken", "http_status": None, "title": "", "final_url": url, "image": ""}
     if not url.startswith(("http://", "https://")) or not is_public_host(_host(url)):
         result["status"] = "unsafe"
         return result
@@ -108,6 +143,11 @@ def check_link(url: str, name: str = "", brand: str = "") -> dict:
         result["title"] = html.unescape(re.sub(r"\s+", " ", m.group(1))).strip()[:160] if m else ""
         text = html.unescape(re.sub(r"<[^>]+>", " ", body)).lower()
         result["status"] = "verified" if _mentions(text, name) else "reachable"
+        title = result["title"]
+        if result["status"] == "verified":
+            # A page about this one product: its share image. A round-up: the photo captioned with its name.
+            single = _mentions(title.lower(), name) and not LISTY.search(title)
+            result["image"] = (single and _share_image(body, result["final_url"])) or _named_image(body, result["final_url"], name)
     except urllib.error.HTTPError as e:
         result["http_status"] = e.code
         result["status"] = "blocked" if e.code in (401, 403, 405, 429, 503, 999) else "broken"
@@ -133,5 +173,15 @@ if __name__ == "__main__":
     assert site_type("https://www.amazon.in/dp/B0X", "iQOO") == "retailer"
     assert site_type("https://www.91mobiles.com/iqoo-neo-10", "iQOO") == "review"
     assert _mentions("buy the iqoo neo 10 8gb 256gb today", "iQOO Neo 10 8GB + 256GB")
+    page = '<meta content="/img/neo.jpg" property="og:image"><meta name="twitter:image" content="https://x.com/t.jpg">'
+    assert _share_image(page, "https://www.smartprix.com/laptops/neo") == "https://www.smartprix.com/img/neo.jpg"
+    assert _share_image('<meta property="og:image" content="http://insecure/i.jpg">', "https://a.com") == ""
+    assert LISTY.search("Best phones under Rs 50,000 (Dec 2024)") and not LISTY.search("Apple MacBook Neo 2026 Laptop - Price in India")
+    roundup = ('<img src="data:x" data-src="/p/s25.jpg" alt="Samsung Galaxy S25 Ultra">'
+               '<img src="https://cdn.x.com/fe.jpg" alt="Samsung Galaxy S25 FE 5G">')
+    # Every word of the name must be in the alt text, so the S25 Ultra photo is not used for the S25 FE.
+    assert _named_image(roundup, "https://gizbot.com/a", "Samsung Galaxy S25 FE") == "https://cdn.x.com/fe.jpg"
+    assert _named_image(roundup, "https://gizbot.com/a", "Samsung Galaxy S25 Ultra") == "https://gizbot.com/p/s25.jpg"
+    assert _named_image(roundup, "https://gizbot.com/a", "Pixel 9") == ""
     assert not _mentions("samsung galaxy s24", "iQOO Neo 10")
     print("link_check self-check passed")
