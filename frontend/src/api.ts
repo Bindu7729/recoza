@@ -68,11 +68,13 @@ export async function fetchCatalog(params: {
   category?: string
   community_id?: number
   min_rating?: number
+  sort?: 'relevance' | 'rating' | 'reviews' | 'price_low' | 'price_high'
   limit?: number
   offset?: number
 }): Promise<{ total: number; offset: number; limit: number; items: Item[] }> {
   const query = new URLSearchParams()
   if (params.q) query.set('q', params.q)
+  if (params.sort && params.sort !== 'relevance') query.set('sort', params.sort)
   if (params.category && params.category !== 'all') query.set('category', params.category)
   if (params.community_id !== undefined && params.community_id !== null) query.set('community_id', String(params.community_id))
   if (params.min_rating) query.set('min_rating', String(params.min_rating))
@@ -449,11 +451,12 @@ export type ChatDone = { reply: string; llm?: ChatMeta['llm']; items?: Item[]; s
 
 /** POST /api/chat/stream and read its server-sent events: meta first, text deltas, then done. */
 export async function streamChat(
-  params: { user_id?: string; message: string; session_id?: string },
+  params: { user_id?: string; message: string; session_id?: string; signal?: AbortSignal },
   on: { meta: (m: ChatMeta) => void; delta: (text: string) => void; offTopic: () => void; status?: (text: string) => void }
 ): Promise<ChatDone> {
   const res = await apiFetch(`${BASE_URL}/chat/stream`, {
     method: 'POST',
+    signal: params.signal,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ user_id: params.user_id || 'guest', message: params.message, session_id: params.session_id || 'default' })
   })

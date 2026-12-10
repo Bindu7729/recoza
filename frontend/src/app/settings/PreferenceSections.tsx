@@ -4,8 +4,9 @@ import { Check, Download, RefreshCw } from 'lucide-react'
 import {
   clearChatHistory, clearSavedItems, exportMyData, fetchEvaluationBenchmarks, fetchUserPreferences, resetMemory, saveUserPreferences,
 } from '../../api'
-import type { EvaluationData, UserPreferences } from '../../types'
+import type { BenchmarkMetrics, EvaluationData, UserPreferences } from '../../types'
 import { useAuth } from '../auth'
+import { INTERESTS } from '../interests'
 import { useSettings } from './SettingsLayout'
 import { ConfirmDialog, Row, SectionHeader, Segmented, SettingsCard, Slider, Status, Toggle, btnDanger, btnDark, btnLine } from './ui'
 
@@ -96,16 +97,6 @@ export function AssistantSection() {
   )
 }
 
-// Interests the backend knows how to seed (main.py INTEREST_KEYWORDS).
-const INTERESTS = [
-  { id: 'Building & Construction Sets', desc: 'LEGO, architectural sets, modular bricks' },
-  { id: 'Puzzles & Family Board Games', desc: 'Jigsaws, strategy and party games' },
-  { id: 'STEM & Learning Toys', desc: 'Robotics, science kits, logic circuits' },
-  { id: 'Arts & Creative Crafts', desc: 'Painting, sculpting, DIY kits' },
-  { id: 'Pretend Play & Dolls', desc: 'Dolls, action figures, storytelling' },
-  { id: 'Vehicles & Action Playsets', desc: 'Die-cast cars, tracks, remote control' },
-  { id: 'Outdoor & Active Play', desc: 'Ride-ons, sports sets, outdoor gear' },
-]
 // Server defaults (storage.py DEFAULT_PREFERENCES); `??` keeps a real 0 instead of replacing it.
 const tuningOf = (p: Partial<UserPreferences>) => ({
   interests: p.interests ?? [],
@@ -303,6 +294,47 @@ export function AppearanceSection() {
   )
 }
 
+const METRICS = ['HR@5', 'HR@10', 'NDCG@5', 'NDCG@10', 'Comm_ILD@10', 'Latency_ms'] as const
+
+/** One benchmark table. Bold marks the best value per column (lowest latency, highest everything else). */
+function BenchTable({ rows, muted = false }: { rows: Record<string, BenchmarkMetrics>; muted?: boolean }) {
+  const models = Object.entries(rows || {}).filter(([name]) => !name.startsWith('_'))
+  const best = Object.fromEntries(METRICS.map(m => {
+    const vals = models.map(([, v]) => v[m]).filter(x => typeof x === 'number')
+    return [m, m === 'Latency_ms' ? Math.min(...vals) : Math.max(...vals)]
+  }))
+  return (
+    <div className="-mx-5 overflow-x-auto sm:mx-0">
+      <table className={`w-full min-w-[40rem] text-left text-sm ${muted ? 'opacity-80' : ''}`}>
+        <thead>
+          <tr className="border-b-[1.5px] border-ink font-mono text-[11px] uppercase tracking-wider text-faint">
+            <th className="py-2 pl-5 pr-3 font-medium sm:pl-0">Model</th>
+            {METRICS.map(m => <th key={m} className="px-2 py-2 text-right font-medium">{m === 'Latency_ms' ? 'Latency' : m.replace('_', '-')}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {models.map(([name, v]) => {
+            const ours = /proposed|ours/i.test(name)
+            return (
+              <tr key={name} className={`border-b border-line last:border-0 ${ours ? 'bg-app' : ''}`}>
+                <td className={`py-2.5 pl-5 pr-3 sm:pl-2 ${ours ? 'font-semibold text-accent-ink' : ''}`}>{name}</td>
+                {METRICS.map(m => (
+                  <td key={m} className={`px-2 py-2.5 text-right font-mono text-[13px] ${!muted && v[m] === best[m] ? 'font-bold text-ink' : 'text-muted'}`}>
+                    {m === 'Latency_ms' ? `${v[m] < 1 ? v[m].toFixed(2) : v[m].toFixed(1)}ms` : v[m]?.toFixed(3)}
+                    {m === 'HR@10' && v['HR@10_95CI'] && (
+                      <span className="block text-[10.5px] font-normal text-faint">{v['HR@10_95CI'][0].toFixed(3)}–{v['HR@10_95CI'][1].toFixed(3)}</span>
+                    )}
+                  </td>
+                ))}
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 export function ResearchSection() {
   const { user, account } = useSettings()
   const p = user.preferences
@@ -311,13 +343,6 @@ export function ResearchSection() {
   const load = () => { setFailed(false); fetchEvaluationBenchmarks().then(setData).catch(() => setFailed(true)) }
   useEffect(load, [])
 
-  const models = data ? Object.entries(data.benchmarks || {}) : []
-  const metrics = ['HR@5', 'HR@10', 'NDCG@5', 'NDCG@10', 'Comm_ILD@10', 'Latency_ms'] as const
-  // Best value per column: lowest latency, highest everything else.
-  const best = Object.fromEntries(metrics.map(m => {
-    const vals = models.map(([, v]) => v[m]).filter(x => typeof x === 'number')
-    return [m, m === 'Latency_ms' ? Math.min(...vals) : Math.max(...vals)]
-  }))
   const params: [string, string, string][] = [
     ['Memory decay α', (p.memory_decay ?? 0.85).toFixed(2), 'assistant'],
     ['Diversity λ (MMR)', lambdaFrom(p.discovery_weight ?? 70).toFixed(2), 'assistant'],
@@ -367,37 +392,27 @@ export function ResearchSection() {
           ))}
         </SettingsCard>
 
-        <SettingsCard title="Benchmarks" description="Leave-one-out evaluation on the Amazon Toys & Games graph. The best value in each column is in bold.">
-          {!data ? <div className="h-40 rounded-xl bg-surface-muted animate-pulse" aria-busy="true" /> : (
-            <div className="-mx-5 overflow-x-auto sm:mx-0">
-              <table className="w-full min-w-[36rem] text-left text-sm">
-                <thead>
-                  <tr className="border-b-[1.5px] border-ink font-mono text-[11px] uppercase tracking-wider text-faint">
-                    <th className="py-2 pl-5 pr-3 font-medium sm:pl-0">Model</th>
-                    {metrics.map(m => <th key={m} className="px-2 py-2 text-right font-medium">{m === 'Latency_ms' ? 'Latency' : m.replace('_', '-')}</th>)}
-                  </tr>
-                </thead>
-                <tbody>
-                  {models.map(([name, v]) => {
-                    const ours = /proposed|ours/i.test(name)
-                    return (
-                      <tr key={name} className={`border-b border-line last:border-0 ${ours ? 'bg-app' : ''}`}>
-                        <td className={`py-2.5 pl-5 pr-3 sm:pl-2 ${ours ? 'font-semibold text-accent-ink' : ''}`}>{name}</td>
-                        {metrics.map(m => (
-                          <td key={m} className={`px-2 py-2.5 text-right font-mono text-[13px] ${v[m] === best[m] ? 'font-bold text-ink' : 'text-muted'}`}>
-                            {m === 'Latency_ms' ? `${v[m]}ms` : v[m]?.toFixed(4)}
-                          </td>
-                        ))}
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
+        <SettingsCard title="Benchmarks, re-run"
+          description={data?.protocol?.test_users
+            ? `Chronological leave-one-out on ${data.protocol.test_users} users: each user's latest purchase is ranked against 99 random products. Reproduce with backend/tests/run_offline_benchmark.py. Bold is the best in each column; the range is the 95% interval for HR@10.`
+            : 'Run backend/tests/run_offline_benchmark.py to produce these.'}>
+          {!data ? <div className="h-40 rounded-xl bg-surface-muted animate-pulse" aria-busy="true" /> : <BenchTable rows={data.benchmarks} />}
         </SettingsCard>
 
-        <SettingsCard title="Ablation study" description="What each part of the system contributes, by removing it.">
+        {data?.benchmarks_full_catalog && Object.keys(data.benchmarks_full_catalog).length > 0 && (
+          <SettingsCard title="Against the whole catalog" description="The stricter test: the latest purchase is ranked against every product (about 2,400), as the app actually ranks.">
+            <BenchTable rows={data.benchmarks_full_catalog} />
+          </SettingsCard>
+        )}
+
+        {data?.benchmarks_reported && Object.keys(data.benchmarks_reported).length > 0 && (
+          <SettingsCard title="Originally reported, not reproduced"
+            description="From an earlier evaluation script that isn't in the repository. The re-run above uses the same split; its scores are about half of these and show no accuracy gain from MMR, so treat these as unverified.">
+            <BenchTable rows={data.benchmarks_reported} muted />
+          </SettingsCard>
+        )}
+
+        <SettingsCard title="Ablation study" description="What each part of the ranker contributes, measured in the re-run by switching it off.">
           {!data ? <div className="h-32 rounded-xl bg-surface-muted animate-pulse" aria-busy="true" /> : (
             <ul className="divide-y divide-line">
               {data.ablation_study.map(a => (

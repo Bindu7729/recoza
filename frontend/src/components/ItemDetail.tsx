@@ -1,10 +1,13 @@
-import React, { useState, useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
+import { ArrowLeft, Bookmark, Check, Layers, MessageSquare, Star, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { motion } from 'motion/react'
+import type { Item } from '../types'
+import { fetchItemDetail } from '../api'
 import { WhereToBuy } from './WhereToBuy'
 import { ProductImage } from '../landing/kit'
-import { ArrowLeft, Star, Sparkles, GitFork, ThumbsUp, ThumbsDown, ArrowUpRight, ShieldCheck, Bookmark, Layers } from 'lucide-react'
-import { Item } from '../types'
-import { fetchItemDetail } from '../api'
+import { ProductPlaceholder } from './ProductPlaceholder'
+import { buttonClass } from '../landing/motion'
 
 interface ItemDetailProps {
   itemId: string
@@ -14,28 +17,21 @@ interface ItemDetailProps {
   onToggleSave?: (item: Item) => void
 }
 
-export const ItemDetail: React.FC<ItemDetailProps> = ({
-  itemId,
-  onFeedback,
-  onAskChat,
-  isSaved = false,
-  onToggleSave
-}) => {
+const priceOf = (it: Item) => (it.price != null ? it.price_formatted || `$${it.price.toFixed(2)}` : null)
+
+/** /app/items/:id — one catalog product: what it is, why Recoza suggests it, where to buy it, what goes with it. */
+export function ItemDetail({ itemId, onFeedback, onAskChat, isSaved = false, onToggleSave }: ItemDetailProps) {
   const navigate = useNavigate()
   const [item, setItem] = useState<Item | null>(null)
   const [notFound, setNotFound] = useState(false)
-  const [neighbors, setNeighbors] = useState<Item[]>([])
-  const [loadingNeighbors, setLoadingNeighbors] = useState(false)
+  const [neighbors, setNeighbors] = useState<Item[] | null>(null)
+  const [reaction, setReaction] = useState<'like' | 'dislike' | null>(null)
 
   useEffect(() => {
-    setItem(null); setNotFound(false); setLoadingNeighbors(true)
+    setItem(null); setNotFound(false); setNeighbors(null); setReaction(null)
     fetchItemDetail(itemId)
-      .then(data => {
-        setItem(data.item)
-        setNeighbors(data.co_occurrence_neighbors || [])
-      })
+      .then(data => { setItem(data.item); setNeighbors(data.co_occurrence_neighbors || []) })
       .catch(() => setNotFound(true))
-      .finally(() => setLoadingNeighbors(false))
   }, [itemId])
 
   if (notFound) {
@@ -43,191 +39,143 @@ export const ItemDetail: React.FC<ItemDetailProps> = ({
       <div className="mx-auto max-w-xl px-5 py-24 text-center">
         <h1 className="display text-[40px] md:text-[52px]">Product not found</h1>
         <p className="mt-2 text-muted">It may have been removed from the catalog.</p>
-        <Link to="/app/discover" className="mt-6 inline-block text-brand font-medium hover:underline">Browse the catalog</Link>
+        <Link to="/app/discover" className={`${buttonClass('primary')} mt-6`}>Browse the catalog</Link>
       </div>
     )
   }
   if (!item) {
     return (
-      <div className="mx-auto max-w-4xl px-5 sm:px-8 py-8" aria-busy="true" aria-label="Loading product">
-        <div className="h-72 rounded-2xl bg-surface-muted animate-pulse" />
+      <div className="mx-auto max-w-5xl px-4 pt-6 md:px-8 md:pt-10" aria-busy="true" aria-label="Loading product">
+        <div className="h-80 rounded-2xl bg-surface-muted animate-pulse" />
       </div>
     )
   }
 
-  const displayPrice = item.price_formatted || (item.price !== null && item.price !== undefined ? `$${item.price.toFixed(2)}` : 'Price unavailable')
+  const price = priceOf(item)
+  const exp = item.explanation
+  const react = (type: 'like' | 'dislike') => { setReaction(type); onFeedback(item.item_id, type) }
 
   return (
-    <div className="mx-auto max-w-4xl px-5 sm:px-8 py-8">
+    <div className="mx-auto max-w-5xl px-4 pb-12 pt-6 md:px-8 md:pt-10">
       {/* Back to wherever the product was opened from: chat, Discover, Saved or History. */}
-      <button onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/app/discover'))} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink cursor-pointer">
+      <button onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/app/discover'))}
+        className="mb-5 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink cursor-pointer">
         <ArrowLeft className="size-4" aria-hidden /> Back
       </button>
-      <div className="aurora-card rounded-2xl p-6 sm:p-8 relative">
 
-        {/* Product Image & Badges */}
-        <div className="flex flex-col sm:flex-row gap-5 mb-5">
-          <div className="w-full sm:w-48 h-48 rounded-2xl bg-surface border border-line shrink-0 overflow-hidden relative flex items-center justify-center p-2">
-            <ProductImage
-              src={item.image_url} alt={item.title} className="w-full h-full object-contain"
-              fallback={
-                <span className="flex flex-col items-center justify-center gap-1 text-center text-faint">
-                  <Layers className="w-8 h-8" aria-hidden />
-                  <span className="text-[12px]">No photo in the catalog data</span>
-                </span>
-              }
-            />
+      <motion.article initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }} className="brut rounded-2xl bg-surface">
+        <header className="flex flex-col gap-6 border-b-[2.4px] border-ink p-6 sm:flex-row sm:items-center sm:p-8">
+          <figure className="grid aspect-square w-full shrink-0 place-items-center overflow-hidden rounded-2xl border-[1.5px] border-line bg-card-2 sm:w-60">
+            <ProductImage src={item.image_url} alt={item.title} className="h-full w-full object-contain p-4"
+              fallback={<ProductPlaceholder item={item} />} />
+          </figure>
+          <div className="min-w-0 flex-1">
+            <p className="eyebrow">{item.category}</p>
+            <h1 className="mt-2 text-[22px] font-semibold leading-snug sm:text-[26px]">{item.title}</h1>
+            <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-3">
+              {price
+                ? <p className="display text-[44px] leading-none text-accent-ink">{price}</p>
+                : <p className="text-sm italic text-faint">No price in the catalog data</p>}
+              <p className="flex items-center gap-1.5 text-[14px] text-muted">
+                {item.rating_number ? (
+                  <>
+                    <Star className="size-4 fill-gold text-gold" aria-hidden />
+                    <span className="font-semibold text-ink">{item.average_rating}</span>
+                    <span>from {item.rating_number.toLocaleString()} ratings</span>
+                  </>
+                ) : 'No ratings yet'}
+                {item.store && <><span aria-hidden>·</span><span>{item.store}</span></>}
+              </p>
+            </div>
+          </div>
+        </header>
+
+        <div className="grid gap-8 p-6 sm:p-8 md:grid-cols-[1fr_18rem]">
+          <div className="min-w-0 space-y-8">
+            <section>
+              <h2 className="eyebrow mb-2">Why Recoza suggests it</h2>
+              <p className="text-[16px] leading-relaxed">{exp?.primary_reason || 'A popular pick in the Recoza catalog.'}</p>
+              {exp?.community_context && <p className="mt-2 text-[14px] leading-relaxed text-muted">{exp.community_context}</p>}
+              {exp?.matching_attributes && exp.matching_attributes.length > 0 && (
+                <ul className="mt-4 flex flex-wrap gap-2">
+                  {exp.matching_attributes.map(a => (
+                    <li key={a} className="rounded-full border-[1.5px] border-line bg-app px-3 py-1 text-[12.5px] text-muted">{a}</li>
+                  ))}
+                </ul>
+              )}
+              {exp?.limitations && (
+                <p className="mt-4 rounded-xl border-[1.5px] border-gold/50 bg-gold/10 px-4 py-2.5 text-[13px] text-ink">
+                  <span className="font-semibold">Check before buying: </span>{exp.limitations}
+                </p>
+              )}
+            </section>
+
+            <section>
+              <h2 className="eyebrow mb-3">People who bought this also bought</h2>
+              {neighbors === null ? (
+                <div className="grid gap-3 sm:grid-cols-2">{[0, 1].map(i => <div key={i} className="h-20 rounded-xl bg-surface-muted animate-pulse" />)}</div>
+              ) : neighbors.length === 0 ? (
+                <p className="text-sm text-faint">No purchase data links this product to others yet.</p>
+              ) : (
+                <ul className="grid gap-3 sm:grid-cols-2">
+                  {neighbors.slice(0, 4).map(nb => (
+                    <li key={nb.item_id}>
+                      <Link to={`/app/items/${encodeURIComponent(nb.item_id)}`}
+                        className="group flex items-center gap-3 rounded-xl border-[1.5px] border-line bg-app p-2.5 transition-colors hover:border-ink">
+                        <span className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-lg bg-surface">
+                          <ProductImage src={nb.image_url} alt="" className="h-full w-full object-contain p-1"
+                            fallback={<ProductPlaceholder item={nb} compact />} />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="line-clamp-2 text-[13px] font-semibold leading-snug group-hover:text-accent-ink">{nb.title}</span>
+                          <span className="mt-0.5 block text-[12px] text-muted">{priceOf(nb) || nb.category}</span>
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
           </div>
 
-          <div className="flex-1 flex flex-col justify-between">
-            <div>
-              {/* Top Badges */}
-              <div className="flex flex-wrap items-center gap-2 mb-2.5">
-                <span className="text-[11px] font-bold text-brand bg-brand-soft/70 border border-brand/30 px-3 py-1 rounded-full uppercase tracking-wider">
-                  {item.category}
-                </span>
-                {item.store && (
-                  <span className="text-[11px] font-medium text-muted bg-surface border border-line px-3 py-1 rounded-full">
-                    {item.store}
-                  </span>
+          <aside className="space-y-6">
+            <WhereToBuy name={item.title} itemId={item.item_id} />
+
+            <section className="space-y-2">
+              <h2 className="eyebrow">Your take</h2>
+              <div className="grid grid-cols-3 gap-2">
+                {onToggleSave && (
+                  <button type="button" onClick={() => onToggleSave(item)} aria-pressed={isSaved}
+                    className={`flex flex-col items-center gap-1 rounded-xl border-[1.5px] py-2.5 text-[12px] font-medium transition-colors cursor-pointer ${
+                      isSaved ? 'border-ink bg-ink text-paper' : 'border-line bg-app hover:border-ink'}`}>
+                    <Bookmark className={`size-4 ${isSaved ? 'fill-current' : ''}`} aria-hidden />{isSaved ? 'Saved' : 'Save'}
+                  </button>
                 )}
+                <button type="button" onClick={() => react('like')} aria-pressed={reaction === 'like'}
+                  className={`flex flex-col items-center gap-1 rounded-xl border-[1.5px] py-2.5 text-[12px] font-medium transition-colors cursor-pointer ${
+                    reaction === 'like' ? 'border-ink bg-ink text-paper' : 'border-line bg-app hover:border-ink'}`}>
+                  <ThumbsUp className="size-4" aria-hidden />Good pick
+                </button>
+                <button type="button" onClick={() => react('dislike')} aria-pressed={reaction === 'dislike'}
+                  className={`flex flex-col items-center gap-1 rounded-xl border-[1.5px] py-2.5 text-[12px] font-medium transition-colors cursor-pointer ${
+                    reaction === 'dislike' ? 'border-ink bg-danger text-paper' : 'border-line bg-app hover:border-ink hover:text-danger'}`}>
+                  <ThumbsDown className="size-4" aria-hidden />Not for me
+                </button>
               </div>
+              {reaction && (
+                <p role="status" className="flex items-center gap-1.5 text-[12.5px] text-stamp">
+                  <Check className="size-3.5" aria-hidden />
+                  {reaction === 'like' ? 'Noted. You’ll see more like this.' : 'Noted. You’ll see less like this.'}
+                </p>
+              )}
+            </section>
 
-              {/* Title */}
-              <h2 className="text-lg sm:text-xl font-bold text-ink mb-2 leading-snug">
-                {item.title}
-              </h2>
-            </div>
-
-            {/* Price & Rating */}
-            <div className="flex items-center gap-4 text-sm text-muted pt-2 border-t border-line">
-              <div className="flex items-center gap-1.5 text-warning">
-                <Star className="w-4 h-4 fill-current" />
-                <span className="font-bold text-ink">{item.average_rating || '–'}</span>
-                <span className="text-xs text-muted">{item.rating_number ? `(${item.rating_number.toLocaleString()} ratings)` : '(no ratings yet)'}</span>
-              </div>
-              <span>•</span>
-              <div className={`text-base font-mono font-bold ${displayPrice === 'Price unavailable' ? 'text-muted text-xs italic' : 'text-brand'}`}>
-                {displayPrice}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="mb-5 rounded-2xl border-[1.5px] border-line bg-app p-4">
-          <WhereToBuy name={item.title} itemId={item.item_id} />
-        </div>
-
-        {/* Graph Reasoning */}
-        <div className="p-4 rounded-2xl bg-surface border border-brand/30 mb-4 space-y-2">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-xs font-bold text-brand">
-              <ShieldCheck className="w-4 h-4 text-brand" />
-              <span>Why Recoza suggests it</span>
-            </div>
-          </div>
-          <p className="text-xs text-muted leading-relaxed">
-            {item.explanation?.primary_reason || "A popular pick in the Recoza catalog."}
-          </p>
-          {item.explanation?.community_context && (
-            <p className="text-[11px] text-brand-strong leading-relaxed">
-              {item.explanation.community_context}
-            </p>
-          )}
-
-          {/* Matching Attributes Chips */}
-          {item.explanation?.matching_attributes && item.explanation.matching_attributes.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 pt-1.5">
-              {item.explanation.matching_attributes.map((attr, aIdx) => (
-                <span key={aIdx} className="text-[11px] text-muted bg-surface border border-line px-2.5 py-0.5 rounded-full font-mono">
-                  {attr}
-                </span>
-              ))}
-            </div>
-          )}
-
-          {/* Limitations Notice */}
-          {item.explanation?.limitations && (
-            <div className="pt-2 border-t border-line/70 flex items-start gap-1.5 text-[11px] text-muted">
-              <span className="text-warning font-bold shrink-0">Check before buying:</span>
-              <span>{item.explanation.limitations}</span>
-            </div>
-          )}
-        </div>
-
-        {/* Co-occurrence Graph Neighbors */}
-        <div className="mb-6">
-          <h4 className="text-xs font-bold text-muted uppercase tracking-wider mb-3 flex items-center gap-2">
-            <GitFork className="w-4 h-4 text-brand" />
-            <span>People who bought this also bought</span>
-          </h4>
-
-          {loadingNeighbors ? (
-            <div className="text-xs text-muted animate-pulse py-3">
-              Loading…
-            </div>
-          ) : neighbors.length > 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {neighbors.slice(0, 4).map(nb => {
-                const nbPrice = nb.price_formatted || (nb.price !== null && nb.price !== undefined ? `$${nb.price.toFixed(2)}` : 'Price unavailable')
-                return (
-                  <Link key={nb.item_id} to={`/app/items/${encodeURIComponent(nb.item_id)}`} className="block p-3 rounded-xl bg-surface border border-line hover:border-brand/30 transition-colors">
-                    <span className="text-xs font-bold text-ink block truncate">{nb.title}</span>
-                    <div className="flex items-center justify-between text-[11px] text-muted mt-1">
-                      <span className={nbPrice === 'Price unavailable' ? 'italic' : ''}>{nbPrice}</span>
-                      <span className="truncate pl-2 text-brand">{nb.category}</span>
-                    </div>
-                  </Link>
-                )
-              })}
-            </div>
-          ) : (
-            <p className="text-xs text-faint">No purchase data links this product to others yet.</p>
-          )}
-        </div>
-
-        {/* Footer Actions */}
-        <div className="pt-4 border-t border-line flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => onFeedback(item.item_id, 'like')}
-              className="p-2 rounded-xl bg-brand-soft text-brand hover:bg-brand-soft transition-colors cursor-pointer"
-              title="Like"
-            >
-              <ThumbsUp className="w-4 h-4" />
+            <button onClick={() => onAskChat(`Tell me more about ${item.title}`)} className={`${buttonClass('secondary')} w-full`}>
+              <MessageSquare className="size-4" aria-hidden /> Ask about it in chat
             </button>
-            <button
-              onClick={() => onFeedback(item.item_id, 'dislike')}
-              className="p-2 rounded-xl bg-danger/10 text-danger hover:bg-danger/10 transition-colors cursor-pointer"
-              title="Dislike"
-            >
-              <ThumbsDown className="w-4 h-4" />
-            </button>
-            {onToggleSave && (
-              <button
-                onClick={() => onToggleSave(item)}
-                className={`p-2 rounded-xl border transition-colors cursor-pointer ${
-                  isSaved
-                    ? 'bg-brand-soft border-brand text-brand'
-                    : 'bg-surface border-line text-muted hover:text-ink'
-                }`}
-                title={isSaved ? 'Remove from saved' : 'Save item'}
-              >
-                <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-current' : ''}`} />
-              </button>
-            )}
-          </div>
-
-          <button
-            onClick={() => onAskChat(`Tell me more about ${item.title}`)}
-            className="aurora-btn-glow px-5 py-2.5 rounded-full text-xs font-bold text-ink inline-flex items-center gap-1.5 transition-transform hover:scale-105 active:scale-100 cursor-pointer"
-          >
-            <span>Ask About This Item</span>
-            <ArrowUpRight className="w-3.5 h-3.5" />
-          </button>
+          </aside>
         </div>
-
-      </div>
+      </motion.article>
     </div>
   )
 }

@@ -28,7 +28,6 @@ NEW_ITEMS = [
         "price": 69990.0,
         "price_currency": "INR",
         "price_formatted": "₹69,990",
-        "image_url": "https://images.unsplash.com/photo-1517336714731-489689fd1ca8?auto=format&fit=crop&w=800&q=80",
         "specs": "Apple M1 8-Core CPU | 8GB Unified RAM | 256GB SSD | 1.29 kg | macOS Sonoma | 18-hr Battery",
         "description": "Ultra-lightweight aluminum powerhouse ideal for programming, web development, and daily multitasking with silent fanless thermal design and all-day battery life."
     },
@@ -42,7 +41,6 @@ NEW_ITEMS = [
         "price": 68990.0,
         "price_currency": "INR",
         "price_formatted": "₹68,990",
-        "image_url": "https://images.unsplash.com/photo-1588872657578-7efd1f1555ed?auto=format&fit=crop&w=800&q=80",
         "specs": "Intel Core Ultra 5 125H (14-Core) | 16GB LPDDR5X | 512GB SSD | 14\" 2.8K OLED 90Hz | 1.2 kg",
         "description": "Premium ultraportable developer notebook featuring a gorgeous 2.8K OLED display, Evo-certified AI acceleration, and 16GB RAM for smooth IDE compilation and multitasking under ₹70,000."
     },
@@ -56,7 +54,6 @@ NEW_ITEMS = [
         "price": 58990.0,
         "price_currency": "INR",
         "price_formatted": "₹58,990",
-        "image_url": "https://images.unsplash.com/photo-1593642632823-8f785ba67e45?auto=format&fit=crop&w=800&q=80",
         "specs": "AMD Ryzen 5 7530U (6-Core/12-Thread) | 16GB RAM | 512GB SSD | 14\" WUXGA IPS | TrackPoint | 1.41 kg",
         "description": "Renowned for its tactile ergonomic keyboard and military-grade durability, this ThinkPad is an exceptional programming machine offering dual SODIMM expandability and robust Linux compatibility."
     },
@@ -70,7 +67,6 @@ NEW_ITEMS = [
         "price": 59990.0,
         "price_currency": "INR",
         "price_formatted": "₹59,990",
-        "image_url": "https://images.unsplash.com/photo-1525547719571-a2d4ac8945e2?auto=format&fit=crop&w=800&q=80",
         "specs": "Intel Core i5-13500H | 16GB LPDDR5 | 512GB SSD | 14\" OLED 2.8K 90Hz | Dual Thunderbolt 4 | 1.25 kg",
         "description": "Punchy H-series 12-core processor paired with dual fan cooling, 100% DCI-P3 OLED color accuracy, and dual Thunderbolt 4 ports for docking multiple external monitors."
     },
@@ -84,7 +80,6 @@ NEW_ITEMS = [
         "price": 64990.0,
         "price_currency": "INR",
         "price_formatted": "₹64,990",
-        "image_url": "https://images.unsplash.com/photo-1541807084-5c52b6b3adef?auto=format&fit=crop&w=800&q=80",
         "specs": "AMD Ryzen 5 7535U | 16GB RAM | 512GB SSD | 13.3\" WQXGA 16:10 400 nits | 970 grams",
         "description": "Weighing only 970 grams, the Pavilion Aero 13 is one of the lightest productivity laptops on the market, featuring a sharp 16:10 display and speedy 6-core processing for mobile coding."
     },
@@ -98,7 +93,6 @@ NEW_ITEMS = [
         "price": 66490.0,
         "price_currency": "INR",
         "price_formatted": "₹66,490",
-        "image_url": "https://images.unsplash.com/photo-1593642702821-c8da6771f0c6?auto=format&fit=crop&w=800&q=80",
         "specs": "13th Gen Intel Core i5-1335U | 16GB LPDDR5 | 512GB SSD | 14\" FHD+ 16:10 | 1.5 kg",
         "description": "Balanced, durable workhorse laptop with Dell ExpressCharge, crisp audio, full-size HDMI, and high reliability for engineering coursework and remote work."
     },
@@ -112,7 +106,6 @@ NEW_ITEMS = [
         "price": 89900.0,
         "price_currency": "INR",
         "price_formatted": "₹89,900",
-        "image_url": "https://images.unsplash.com/photo-1611186871348-b1ce696e52c9?auto=format&fit=crop&w=800&q=80",
         "specs": "Apple M2 8-Core CPU / 8-Core GPU | 8GB Unified RAM | 256GB SSD | 13.6\" Liquid Retina | 1.24 kg",
         "description": "Modern redesign featuring slender 11.3mm profile, dedicated MagSafe charging port, vibrant 500-nit Liquid Retina screen, and remarkable M2 performance."
     },
@@ -126,7 +119,6 @@ NEW_ITEMS = [
         "price": 52990.0,
         "price_currency": "INR",
         "price_formatted": "₹52,990",
-        "image_url": "https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=800&q=80",
         "specs": "AMD Ryzen 5 7530U | 16GB RAM | 512GB SSD | 14\" WUXGA IPS | 1.46 kg | Rapid Charge Boost",
         "description": "High value budget programming laptop delivering 16GB RAM, all-metal A/D cover, and strong thermal headroom under ₹55,000."
     },
@@ -142,7 +134,6 @@ NEW_ITEMS = [
         "price": 499.0,
         "price_currency": "INR",
         "price_formatted": "₹499 (4K UHD)",
-        "image_url": "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=800&q=80",
         "specs": "Genre: Sci-Fi / Action / Heist | Runtime: 148 min | IMDb: 8.8/10 | 4 Academy Awards",
         "description": "Dom Cobb is a skilled thief who steals valuable secrets from deep within the subconscious mind during the dream state. Given a chance at redemption, he must accomplish the impossible: plant an idea into a target's mind."
     },
@@ -156,7 +147,6 @@ NEW_ITEMS = [
         "price": 499.0,
         "price_currency": "INR",
         "price_formatted": "₹499 (4K UHD)",
-        "image_url": "https://images.unsplash.com/photo-1506703719100-a0f3a48c0f86?auto=format&fit=crop&w=800&q=80",
         "specs": "Genre: Sci-Fi / Adventure / Drama | Runtime: 169 min | IMDb: 8.7/10 | Academy Award for Visual Effects",
         "description": "When Earth becomes uninhabitable in the future, a team of astronauts travels through a wormhole near Saturn in search of a new home for mankind, exploring gravitational time dilation and the endurance of love."
     },
@@ -170,7 +160,6 @@ NEW_ITEMS = [
         "price": 499.0,
         "price_currency": "INR",
         "price_formatted": "₹499 (4K UHD)",
-        "image_url": "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=800&q=80",
         "specs": "Genre: Action / Crime / Drama | Runtime: 152 min | IMDb: 9.0/10 | 2 Academy Awards",
         "description": "When the menace known as the Joker wreaks havoc and chaos on the people of Gotham, Batman must accept one of the greatest psychological and physical tests of his ability to fight injustice."
     },
@@ -184,7 +173,6 @@ NEW_ITEMS = [
         "price": 599.0,
         "price_currency": "INR",
         "price_formatted": "₹599 (4K UHD)",
-        "image_url": "https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=800&q=80",
         "specs": "Genre: Sci-Fi / Adventure / Epic | Runtime: 166 min | IMDb: 8.6/10 | IMAX 70mm Presentation",
         "description": "Paul Atreides unites with Chani and the Fremen while seeking revenge against the conspirators who destroyed his family, facing a choice between the love of his life and the fate of the known universe."
     },
@@ -198,7 +186,6 @@ NEW_ITEMS = [
         "price": 599.0,
         "price_currency": "INR",
         "price_formatted": "₹599 (4K UHD)",
-        "image_url": "https://images.unsplash.com/photo-1440404653325-ab127d49abc1?auto=format&fit=crop&w=800&q=80",
         "specs": "Genre: Biography / Drama / History | Runtime: 180 min | IMDb: 8.9/10 | 7 Academy Awards (Best Picture)",
         "description": "The story of American scientist J. Robert Oppenheimer and his role in the development of the atomic bomb at Los Alamos during the Manhattan Project, exploring profound moral and political consequences."
     },
@@ -212,7 +199,6 @@ NEW_ITEMS = [
         "price": 399.0,
         "price_currency": "INR",
         "price_formatted": "₹399 (HD)",
-        "image_url": "https://images.unsplash.com/photo-1518676590629-3dcbd9c5a5c9?auto=format&fit=crop&w=800&q=80",
         "specs": "Genre: Drama / Thriller / Dark Comedy | Runtime: 132 min | IMDb: 8.5/10 | Palme d'Or & 4 Academy Awards",
         "description": "Greed and class discrimination threaten the newly formed symbiotic relationship between the wealthy Park family and the destitute Kim clan in this genre-bending cinematic masterpiece."
     },
@@ -226,7 +212,6 @@ NEW_ITEMS = [
         "price": 499.0,
         "price_currency": "INR",
         "price_formatted": "₹499 (4K UHD)",
-        "image_url": "https://images.unsplash.com/photo-1635805737707-575885ab0820?auto=format&fit=crop&w=800&q=80",
         "specs": "Genre: Animation / Action / Sci-Fi | Runtime: 140 min | IMDb: 8.7/10 | Visual Artistry Milestone",
         "description": "Miles Morales catapults across the Multiverse, where he encounters a team of Spider-People charged with protecting its very existence, forcing him to redefine what it means to be a hero."
     },
@@ -240,7 +225,6 @@ NEW_ITEMS = [
         "price": 499.0,
         "price_currency": "INR",
         "price_formatted": "₹499 (4K UHD)",
-        "image_url": "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=800&q=80",
         "specs": "Genre: Sci-Fi / Mystery / Thriller | Runtime: 164 min | IMDb: 8.0/10 | 2 Academy Awards (Cinematography)",
         "description": "Young Blade Runner K's discovery of a long-buried secret leads him to track down former Blade Runner Rick Deckard, who has been missing for thirty years in a hauntingly beautiful cyberpunk dystopia."
     },
@@ -256,7 +240,6 @@ NEW_ITEMS = [
         "price": 74990.0,
         "price_currency": "INR",
         "price_formatted": "₹74,990",
-        "image_url": "https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=800&q=80",
         "specs": "24.2 MP APS-C Sensor | 0.02s Real-time AF | 4K HDR Video | 11 fps Burst | 403 grams",
         "description": "The gold standard compact mirrorless camera for creators and photography enthusiasts, featuring lightning-fast real-time eye tracking, crystal clear 4K video recording, and a versatile E-mount lens ecosystem."
     },
@@ -270,7 +253,6 @@ NEW_ITEMS = [
         "price": 79990.0,
         "price_currency": "INR",
         "price_formatted": "₹79,990",
-        "image_url": "https://images.unsplash.com/photo-1502920917128-1aa500764cbd?auto=format&fit=crop&w=800&q=80",
         "specs": "26.1 MP X-Trans IV Sensor | 18 Film Simulation Modes | Dedicated Mechanical Dials | 378 grams",
         "description": "A dream gift for creative photographers who love tactile tactile physical controls and Fujifilm's legendary analog film simulation color profiles straight out of the camera."
     },
@@ -284,7 +266,6 @@ NEW_ITEMS = [
         "price": 22990.0,
         "price_currency": "INR",
         "price_formatted": "₹22,990",
-        "image_url": "https://images.unsplash.com/photo-1553062407-98eeb64c6a62?auto=format&fit=crop&w=800&q=80",
         "specs": "20L Capacity | MagLatch Hardware | 100% Recycled 400D Shell | Dual Side Access | Lifetime Warranty",
         "description": "Award-winning iconic camera and everyday gear bag designed with origami-inspired FlexFold internal dividers, dual weatherproof side zips, and premium commuter aesthetics."
     },
@@ -298,7 +279,6 @@ NEW_ITEMS = [
         "price": 69990.0,
         "price_currency": "INR",
         "price_formatted": "₹69,990",
-        "image_url": "https://images.unsplash.com/photo-1527977966376-1c8408f9f108?auto=format&fit=crop&w=800&q=80",
         "specs": "Under 249 grams | 4K/60fps HDR | Omnidirectional Active Obstacle Avoidance | 20 km Video Transmission",
         "description": "Regulatory-friendly ultralight aerial drone delivering flagship imaging with true vertical shooting for social creators and 360-degree obstacle detection."
     },
@@ -312,7 +292,6 @@ NEW_ITEMS = [
         "price": 8990.0,
         "price_currency": "INR",
         "price_formatted": "₹8,990",
-        "image_url": "https://images.unsplash.com/photo-1516724562728-afc824a36e84?auto=format&fit=crop&w=800&q=80",
         "specs": "Supports up to 3 kg | CNC Machined Aluminum Sockets | Arca-Swiss Compatible QR Plate | 463 grams",
         "description": "Wrap it, stand it, or grip it: the industry's favorite flexible creator tripod engineered from durable aluminum to secure mirrorless cameras on any terrain or railing."
     },
@@ -326,7 +305,6 @@ NEW_ITEMS = [
         "price": 32990.0,
         "price_currency": "INR",
         "price_formatted": "₹32,990",
-        "image_url": "https://images.unsplash.com/photo-1590602847861-f357a9332bbc?auto=format&fit=crop&w=800&q=80",
         "specs": "Dual Transmitter + Receiver | 32-bit Float Internal Recording | 260m Transmission | Smart GainAssist",
         "description": "Studio-grade wireless audio system featuring 32-bit float recording that guarantees clipped audio is never lost, complete with lavalier mics and smart timecode synchronization."
     },
@@ -342,7 +320,6 @@ NEW_ITEMS = [
         "price": 26990.0,
         "price_currency": "INR",
         "price_formatted": "₹26,990",
-        "image_url": "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=800&q=80",
         "specs": "Industry-leading Active Noise Cancellation | 30h Battery | LDAC Hi-Res Audio | Multipoint Bluetooth",
         "description": "Benchmark premium wireless headphones featuring dual processor noise cancellation, ultra-comfortable soft fit leather, and stellar microphone isolation for programmers and travelers."
     },
@@ -356,7 +333,6 @@ NEW_ITEMS = [
         "price": 22900.0,
         "price_currency": "INR",
         "price_formatted": "₹22,900",
-        "image_url": "https://images.unsplash.com/photo-1600294037681-c80b4cb5b434?auto=format&fit=crop&w=800&q=80",
         "specs": "H2 Headphone Chip | Adaptive Audio & Transparency Mode | Dust, Sweat & Water Resistant (IP54)",
         "description": "Unmatched in-ear noise cancellation and seamless iOS/Mac device switching, featuring Adaptive Audio that dynamically blends Transparency and Noise Cancellation depending on environment."
     },
@@ -370,7 +346,6 @@ NEW_ITEMS = [
         "price": 8495.0,
         "price_currency": "INR",
         "price_formatted": "₹8,495",
-        "image_url": "https://images.unsplash.com/photo-1615663245857-ac93bb7c39e7?auto=format&fit=crop&w=800&q=80",
         "specs": "8000 DPI Optical Sensor | MagSpeed 1,000 Lines/sec Scroll Wheel | Quiet Click Technology | 70-Day Battery",
         "description": "The definitive ergonomic productivity mouse used by programmers and designers worldwide, featuring hyper-fast MagSpeed scrolling and glass-surface precision tracking."
     },
@@ -384,7 +359,6 @@ NEW_ITEMS = [
         "price": 9499.0,
         "price_currency": "INR",
         "price_formatted": "₹9,499",
-        "image_url": "https://images.unsplash.com/photo-1587829741301-dc798b83add3?auto=format&fit=crop&w=800&q=80",
         "specs": "75% Layout | Bluetooth 5.1 & Type-C | QMK/VIA Programmable Keys | Double-Shot PBT Keycaps",
         "description": "Custom mechanical keyboard with hot-swappable switch sockets, sound-absorbing foam, and full Mac/Windows key remapping for a deeply satisfying typing experience."
     },
@@ -398,7 +372,6 @@ NEW_ITEMS = [
         "price": 14999.0,
         "price_currency": "INR",
         "price_formatted": "₹14,999",
-        "image_url": "https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=800&q=80",
         "specs": "6.8\" 300 ppi Glare-Free E-Ink | Adjustable Warm Light | 10-Week Battery | IPX8 Waterproof | USB-C",
         "description": "Read comfortably day or night with a paper-like 300 ppi glare-free screen, waterproof durability for reading anywhere, and battery life measured in weeks instead of hours."
     }

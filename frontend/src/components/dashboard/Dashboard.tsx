@@ -24,7 +24,10 @@ import {
   Camera,
   Dices,
   ArrowUpRight,
-  ShoppingBag
+  ShoppingBag,
+  Copy,
+  RotateCcw,
+  Square
 } from 'lucide-react'
 import {
   UserProfile,
@@ -44,6 +47,7 @@ import type { ChatConstraints } from '../../types'
 import { WebResults } from './WebResults'
 import { primaryShopLink } from '../WhereToBuy'
 import { ProductImage } from '../../landing/kit'
+import { ProductPlaceholder } from '../ProductPlaceholder'
 
 interface DashboardProps {
   user: UserProfile
@@ -76,7 +80,7 @@ function chipsFrom(c?: ChatConstraints): { key: string; label: string; value?: s
   return chips
 }
 
-const STARTERS = [
+export const STARTERS = [
   { icon: Laptop, label: 'A laptop for coding', prompt: 'Recommend a lightweight laptop for programming under ₹70,000' },
   { icon: Film, label: 'Something to watch', prompt: 'Suggest a sci-fi movie like Interstellar' },
   { icon: Camera, label: 'A gift idea', prompt: 'Recommend a useful gift for someone who loves photography' },
@@ -243,7 +247,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
   }
 
   // Send message
-  const handleSend = async (textToSend?: string) => {
+  const abortRef = useRef<AbortController | null>(null)
+  const stop = () => abortRef.current?.abort()
+
+  /** `base`: the conversation to continue from (Retry passes the history before the retried question). */
+  const handleSend = async (textToSend?: string, base: ChatMessage[] = messages) => {
     const queryText = (textToSend || input).trim()
     if (!queryText || loading) return
 
@@ -255,7 +263,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       timestamp: Date.now()
     }
 
-    const updatedMessages = [...messages, userMsg]
+    const updatedMessages = [...base, userMsg]
     setMessages(updatedMessages)
     setLoading(true)
 
@@ -268,10 +276,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
       setMessages(prev => prev.some(m => m.id === botId) ? prev.map(m => (m.id === botId ? draft : m)) : [...prev, draft])
     }
 
+    const controller = new AbortController()
+    abortRef.current = controller
     try {
       // Products and evidence arrive first ('meta'), then the reply text streams in.
       const done = await streamChat(
-        { user_id: user.user_id, message: queryText, session_id: currentSessionId },
+        { user_id: user.user_id, message: queryText, session_id: currentSessionId, signal: controller.signal },
         {
           meta: meta => {
             update({
@@ -299,6 +309,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
       window.dispatchEvent(new Event('recoza:activity')) // Insights refreshes immediately
 
     } catch (err) {
+      if (controller.signal.aborted) {
+        // Stopped: keep whatever arrived (text and/or products), marked as stopped.
+        if (draft.text || draft.items?.length) {
+          update({ streaming: false, stopped: true })
+          persistSession([...updatedMessages, draft], sessionTitle)
+        } else {
+          setMessages(updatedMessages)
+        }
+        return
+      }
       setMessages(prev => [
         ...prev.filter(m => m.id !== botId), // drop the unfinished streaming bubble
         {
@@ -309,10 +329,30 @@ export const Dashboard: React.FC<DashboardProps> = ({
         }
       ])
     } finally {
+      abortRef.current = null
       setLoading(false)
       setStatusText('')
     }
   }
+
+  /** Ask the last question again: drop the last reply (and its question) and resend. */
+  const retry = (assistantId: string) => {
+    const at = messages.findIndex(m => m.id === assistantId)
+    const qi = messages.slice(0, at).map(m => m.sender).lastIndexOf('user')
+    if (qi < 0 || loading) return
+    const base = messages.slice(0, qi)
+    setMessages(base)
+    handleSend(messages[qi].text, base)
+  }
+
+  const [copiedId, setCopiedId] = useState<string | null>(null)
+  const copy = (msg: ChatMessage) => {
+    navigator.clipboard?.writeText(msg.text.replace(/\*\*/g, '')).then(() => {
+      setCopiedId(msg.id)
+      setTimeout(() => setCopiedId(c => (c === msg.id ? null : c)), 1500)
+    }).catch(() => {})
+  }
+  const lastAssistantId = [...messages].reverse().find(m => m.sender === 'assistant' && m.id !== 'welcome')?.id
 
   // Auto-send a prompt handed over from another page (landing demo, product page).
   const sentPromptRef = useRef<string | null>(null)
@@ -367,6 +407,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
       console.error('Failed to submit like feedback:', err)
     }
   }
+
+  const closeDislike = () => {
+    setDislikeModalItem(null)
+    setDislikeReason('outside_budget')
+    setDislikeNote('')
+  }
+  useEffect(() => {
+    if (!dislikeModalItem) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeDislike() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [dislikeModalItem])
 
   const handleConfirmDislike = async () => {
     if (!dislikeModalItem) return
@@ -515,7 +567,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                                     <ProductImage
                                       src={item.image_url} alt=""
                                       className="h-full w-full object-contain p-3 transition-transform duration-300 group-hover:scale-105"
-                                      fallback={<span className="flex flex-col items-center gap-1.5 text-[12px] text-faint"><Layers className="w-7 h-7" aria-hidden />No photo</span>}
+                                      fallback={<ProductPlaceholder item={item} />}
                                     />
                                     {i === 0 && msg.items!.length > 1 && (
                                       <span className="label-cond absolute top-2.5 right-2.5 rounded-full border-[1.5px] border-ink bg-gold px-2.5 py-0.5 text-[13px] text-ink">
@@ -597,6 +649,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     {/* Provenance and time, quiet, under the reply */}
                     <div className={`flex flex-wrap items-center gap-1.5 text-[11px] text-faint ${isUser ? 'justify-end' : ''}`}>
                       <time>{new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
+                      {msg.stopped && <><span aria-hidden>·</span><span className="font-semibold text-warning">Stopped</span></>}
                       {!isUser && msg.llm && !msg.streaming && (
                         <>
                           <span aria-hidden>·</span>
@@ -610,6 +663,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       {!isUser && !msg.streaming && msg.sources?.map(src => (
                         <span key={src} className="rounded border border-line bg-surface px-1.5 py-0.5" title="Project knowledge passage used">{src}</span>
                       ))}
+                      {!msg.streaming && msg.text && msg.id !== 'welcome' && (
+                        <span className={`flex items-center gap-0.5 ${isUser ? 'order-first mr-1' : 'ml-1'}`}>
+                          <button type="button" onClick={() => copy(msg)} aria-label="Copy message" title="Copy"
+                            className="grid size-7 place-items-center rounded-md text-faint transition-colors hover:bg-surface-muted hover:text-ink cursor-pointer">
+                            {copiedId === msg.id ? <Check className="w-3.5 h-3.5 text-stamp" /> : <Copy className="w-3.5 h-3.5" />}
+                          </button>
+                          {!isUser && msg.id === lastAssistantId && (
+                            <button type="button" onClick={() => retry(msg.id)} disabled={loading} aria-label="Ask again" title="Ask again"
+                              className="grid size-7 place-items-center rounded-md text-faint transition-colors hover:bg-surface-muted hover:text-ink disabled:opacity-40 cursor-pointer">
+                              <RotateCcw className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -635,6 +702,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </span>
                   {statusText || 'Ranking candidates and checking your constraints…'}
                 </div>
+              </div>
+            )}
+            {loading && !messages.some(m => m.streaming && m.items?.length) && (
+              <div className="grid gap-4 pl-12 sm:grid-cols-2 sm:pl-13" aria-hidden>
+                {[0, 1].map(i => (
+                  <div key={i} className="overflow-hidden rounded-2xl border-[1.5px] border-line bg-surface">
+                    <div className="h-44 animate-pulse bg-surface-muted" />
+                    <div className="space-y-2.5 p-4">
+                      <div className="h-3 w-1/3 animate-pulse rounded bg-surface-muted" />
+                      <div className="h-4 w-4/5 animate-pulse rounded bg-surface-muted" />
+                      <div className="h-6 w-1/4 animate-pulse rounded bg-surface-muted" />
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
 
@@ -671,13 +752,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 placeholder="Ask for recommendations: brand, budget, age, hobbies…"
                 className="w-full bg-surface border-[2.4px] border-ink focus:border-accent rounded-2xl pl-4 pr-14 py-3.5 text-[15px] placeholder:text-faint outline-none transition-colors shadow-[3px_4px_0_var(--hard)]"
               />
-              <button
-                type="submit" disabled={!input.trim() || loading}
-                className="absolute right-2.5 p-2 rounded-xl bg-accent text-paper border-2 border-ink transition-[opacity,transform] hover:-translate-y-px disabled:opacity-35 disabled:translate-y-0 disabled:cursor-not-allowed cursor-pointer"
-                aria-label="Send"
-              >
-                <Send className="w-4 h-4" />
-              </button>
+              {loading ? (
+                <button type="button" onClick={stop} aria-label="Stop generating" title="Stop generating"
+                  className="absolute right-2.5 p-2 rounded-xl bg-ink text-paper border-2 border-ink transition-transform hover:-translate-y-px cursor-pointer">
+                  <Square className="w-4 h-4 fill-current" />
+                </button>
+              ) : (
+                <button
+                  type="submit" disabled={!input.trim()}
+                  className="absolute right-2.5 p-2 rounded-xl bg-accent text-paper border-2 border-ink transition-[opacity,transform] hover:-translate-y-px disabled:opacity-35 disabled:translate-y-0 disabled:cursor-not-allowed cursor-pointer"
+                  aria-label="Send"
+                >
+                  <Send className="w-4 h-4" />
+                </button>
+              )}
             </form>
             <p className="mt-2 text-center text-[11px] text-faint">
               Ranking weights and interests live in <Link to="/app/settings/personalization" className="underline hover:text-ink">Settings → Personalization</Link>.
@@ -691,120 +779,63 @@ export const Dashboard: React.FC<DashboardProps> = ({
       {/* DISLIKE FEEDBACK REASON MODAL                               */}
       {/* ──────────────────────────────────────────────────────────── */}
       {dislikeModalItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/40 backdrop-blur-md animate-in fade-in duration-150">
-          <div
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4"
+          onClick={closeDislike}
+        >
+          <motion.div
+            role="dialog" aria-modal="true" aria-labelledby="dislike-title"
+            initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.15 }}
             onClick={e => e.stopPropagation()}
-            className="aurora-card rounded-[28px] max-w-md w-full p-6 shadow-e3 border border-danger/30 relative text-left"
+            className="relative w-full max-w-md rounded-2xl border-[2.4px] border-ink bg-surface text-left shadow-[5px_6px_0_var(--hard)]"
           >
-            <button
-              onClick={() => {
-                setDislikeModalItem(null)
-                setDislikeReason('outside_budget')
-                setDislikeNote('')
-              }}
-              className="absolute top-4 right-4 p-1.5 rounded-full text-muted hover:text-ink hover:bg-surface-muted transition-colors cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            <div className="p-6">
+              <button type="button" onClick={closeDislike} aria-label="Close"
+                className="absolute right-3 top-3 grid size-8 place-items-center rounded-lg text-muted hover:bg-surface-muted hover:text-ink cursor-pointer">
+                <X className="size-4" />
+              </button>
+              <h2 id="dislike-title" className="display text-[30px]">Not for you?</h2>
+              <p className="mt-1 text-[14px] text-muted">Tell Recoza why, and it will show fewer picks like this.</p>
 
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-9 h-9 rounded-xl bg-danger/10 border border-danger/30 flex items-center justify-center text-danger">
-                <ThumbsDown className="w-4 h-4" />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-ink tracking-tight">
-                  Help Us Personalize
-                </h3>
-                <p className="text-xs text-muted">
-                  Why isn't this recommendation right for you?
-                </p>
-              </div>
-            </div>
-
-            <div className="p-3 rounded-xl bg-surface border border-line mb-4 flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-lg bg-surface-muted/60 border border-line shrink-0 overflow-hidden flex items-center justify-center">
-                <ProductImage src={dislikeModalItem.image_url} alt="" className="w-full h-full object-contain p-1"
-                  fallback={<Layers className="w-4 h-4 text-faint" aria-hidden />} />
-              </div>
-              <div className="overflow-hidden">
-                <span className="text-xs font-bold text-ink truncate block">
-                  {dislikeModalItem.title}
+              <div className="mt-4 flex items-center gap-3 rounded-xl border-[1.5px] border-line bg-app p-2.5">
+                <span className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-lg bg-surface">
+                  <ProductImage src={dislikeModalItem.image_url} alt="" className="h-full w-full object-contain p-1"
+                    fallback={<ProductPlaceholder item={dislikeModalItem} compact />} />
                 </span>
-                <span className="text-[11px] text-brand">
-                  {dislikeModalItem.category}
+                <span className="min-w-0">
+                  <span className="block truncate text-[13px] font-semibold">{dislikeModalItem.title}</span>
+                  <span className="block text-[12px] text-muted">{dislikeModalItem.category}</span>
                 </span>
               </div>
-            </div>
 
-            {/* Structured Reasons */}
-            <div className="space-y-2 mb-4">
-              <label className="text-[11px] font-bold text-muted uppercase tracking-wider block">
-                Select Reason
+              <div role="radiogroup" aria-label="Reason" className="mt-5 flex flex-wrap gap-2">
+                {[
+                  { id: 'outside_budget', label: 'Over my budget' },
+                  { id: 'wrong_category', label: 'Not what I asked for' },
+                  { id: 'poor_recommendation', label: 'Poor match' },
+                  { id: 'already_own', label: 'Already have it' },
+                  { id: 'other', label: 'Something else' },
+                ].map(opt => (
+                  <button key={opt.id} type="button" role="radio" aria-checked={dislikeReason === opt.id} onClick={() => setDislikeReason(opt.id)}
+                    className={`rounded-full border-[1.5px] px-3.5 py-1.5 text-[13px] font-medium transition-colors cursor-pointer ${
+                      dislikeReason === opt.id ? 'border-ink bg-ink text-paper' : 'border-line bg-surface hover:border-ink'}`}>
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <label className="mt-5 block text-[13px] font-medium">
+                Anything else? <span className="font-normal text-faint">(optional)</span>
+                <input type="text" value={dislikeNote} onChange={e => setDislikeNote(e.target.value)} maxLength={200}
+                  placeholder="e.g. I prefer wooden toys"
+                  className="mt-1.5 w-full rounded-xl border-2 border-ink bg-app px-3.5 py-2.5 text-[14px] outline-none placeholder:text-faint focus:border-accent" />
               </label>
-
-              {[
-                { id: 'outside_budget', label: 'Outside my budget' },
-                { id: 'wrong_category', label: 'Wrong category / age group' },
-                { id: 'poor_recommendation', label: 'Poor recommendation quality' },
-                { id: 'already_own', label: 'Already own or seen before' },
-                { id: 'other', label: 'Other' }
-              ].map(opt => (
-                <label
-                  key={opt.id}
-                  onClick={() => setDislikeReason(opt.id)}
-                  className={`flex items-center gap-3 p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
-                    dislikeReason === opt.id
-                      ? 'bg-danger/5 border-danger/30 text-ink font-medium'
-                      : 'bg-surface border-line text-muted hover:bg-surface-muted'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="dislikeReason"
-                    checked={dislikeReason === opt.id}
-                    onChange={() => setDislikeReason(opt.id)}
-                    className="accent-danger"
-                  />
-                  <span>{opt.label}</span>
-                </label>
-              ))}
             </div>
-
-            {/* Optional note */}
-            <div className="mb-5">
-              <label className="text-[11px] font-bold text-muted uppercase tracking-wider block mb-1.5">
-                Additional Note (Optional)
-              </label>
-              <input
-                type="text"
-                value={dislikeNote}
-                onChange={e => setDislikeNote(e.target.value)}
-                placeholder="e.g. Prefer wooden toys instead of plastic"
-                className="w-full bg-surface border border-line rounded-xl px-3 py-2 text-xs text-ink placeholder-faint focus:outline-none focus:border-danger/30"
-              />
+            <div className="flex justify-end gap-3 rounded-b-2xl border-t-[1.5px] border-line bg-paper-2/50 px-6 py-4">
+              <button type="button" onClick={closeDislike} className={buttonClass('secondary')}>Cancel</button>
+              <button type="button" onClick={handleConfirmDislike} className={buttonClass('danger')}>Not for me</button>
             </div>
-
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-line">
-              <button
-                type="button"
-                onClick={() => {
-                  setDislikeModalItem(null)
-                  setDislikeReason('outside_budget')
-                  setDislikeNote('')
-                }}
-                className="px-4 py-2 rounded-xl text-xs text-muted hover:text-ink transition-colors cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDislike}
-                className="px-5 py-2 rounded-xl bg-danger hover:bg-danger/90 text-paper text-xs font-bold transition-all shadow-lg shadow-e1 cursor-pointer"
-              >
-                Confirm Feedback
-              </button>
-            </div>
-          </div>
+          </motion.div>
         </div>
       )}
 

@@ -1,13 +1,22 @@
 import { useCallback, useEffect, useState } from 'react'
 import { PageHeader } from './PageHeader'
 import { Link, useNavigate, useParams } from 'react-router'
-import { ArrowLeft, Globe, MessageSquare, MoreHorizontal, Pencil, Pin, PinOff, Search, Trash2 } from 'lucide-react'
+import { ArrowLeft, Globe, MessageSquare, MessagesSquare, MoreHorizontal, Pencil, Pin, PinOff, Search, Trash2 } from 'lucide-react'
 import { deleteChatSession, fetchChatSession, fetchChatSessions, updateChatSession } from '../api'
 import type { ChatSessionDetail, ChatSessionSummary } from '../types'
 import { WebResults } from '../components/dashboard/WebResults'
+import { EmptyState } from '../components/EmptyState'
+import { buttonClass } from '../landing/motion'
 import { useAuth } from './auth'
 import { MenuDivider, MenuItem, Popover, useDismiss } from './menu'
 import { ConfirmDialog } from './settings/ui'
+
+/** "Today", "Yesterday", or the date. Timestamps are stored as ms (browser) or s (server). */
+const dayLabel = (ts: number) => {
+  const d = new Date(ts > 1e12 ? ts : ts * 1000)
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86_400_000)
+  return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : d.toLocaleDateString(undefined, { month: 'long', day: 'numeric' })
+}
 
 const when = (ts: number) => {
   const d = new Date(ts > 1e12 ? ts : ts * 1000) // stored as ms (browser) or s (server)
@@ -118,6 +127,14 @@ export function HistoryPage() {
   const pinned = visible.filter(s => s.pinned)
   const rest = visible.filter(s => !s.pinned)
   const groupLabel = (text: string) => <p className="eyebrow px-1 pb-2 pt-1">{text}</p>
+  // Unpinned chats by day, newest first (the server already sorts them).
+  const byDay = rest.reduce<[string, ChatSessionSummary[]][]>((out, s) => {
+    const label = dayLabel(s.updated_at)
+    const last = out[out.length - 1]
+    if (last && last[0] === label) last[1].push(s)
+    else out.push([label, [s]])
+    return out
+  }, [])
 
   return (
     <div className="mx-auto max-w-6xl px-4 md:px-8 pt-6 pb-12 md:pt-10">
@@ -137,14 +154,15 @@ export function HistoryPage() {
           {sessions === null ? (
             <div className="space-y-2" aria-busy="true">{[0, 1, 2].map(i => <div key={i} className="h-16 rounded-lg bg-surface-muted animate-pulse" />)}</div>
           ) : visible.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-line px-4 py-8 text-center text-sm text-faint">
-              {sessions.length ? 'No matching conversations.' : 'No conversations yet.'}{' '}
-              {!sessions.length && <Link to="/app/chat" className="text-brand font-medium hover:underline">Start one</Link>}
-            </p>
+            sessions.length
+              ? <p className="px-1 py-6 text-sm text-faint">No conversations match “{query}”.</p>
+              : <EmptyState icon={MessagesSquare} title="No conversations yet" action="Start a chat" onAction={() => navigate('/app/chat')}>
+                  Your chats are saved here as you go, so you can pick one up later.
+                </EmptyState>
           ) : (
             <div className="space-y-5">
               {pinned.length > 0 && <div>{groupLabel('Pinned')}<ul className="space-y-2.5">{pinned.map(row)}</ul></div>}
-              {rest.length > 0 && <div>{pinned.length > 0 && groupLabel('Recent')}<ul className="space-y-2.5">{rest.map(row)}</ul></div>}
+              {byDay.map(([label, list]) => <div key={label}>{groupLabel(label)}<ul className="space-y-2.5">{list.map(row)}</ul></div>)}
             </div>
           )}
         </section>
@@ -152,25 +170,26 @@ export function HistoryPage() {
         {/* Transcript */}
         <section className={`${sessionId ? '' : 'hidden lg:block'} min-w-0`} aria-label="Transcript">
           {!sessionId ? (
-            <div className="h-full min-h-60 grid place-items-center rounded-xl border border-dashed border-line text-sm text-faint">
-              Select a conversation to read it.
+            <div className="grid h-full min-h-60 place-items-center rounded-2xl border-[1.5px] border-dashed border-line text-sm text-faint">
+              Pick a conversation to read it here.
             </div>
           ) : !detail ? (
-            <div className="h-60 rounded-xl bg-surface-muted animate-pulse" aria-busy="true" />
+            <div className="h-60 rounded-2xl bg-surface-muted animate-pulse" aria-busy="true" />
           ) : (
-            <article className="rounded-xl border border-line bg-surface shadow-e1">
-              <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-4">
+            <article className="brut rounded-2xl bg-surface">
+              <div className="flex flex-wrap items-center gap-3 border-b-[2.4px] border-ink px-5 py-4 sm:px-6">
                 <Link to="/app/history" className="lg:hidden p-1 -ml-1 text-muted" aria-label="Back to conversations"><ArrowLeft className="size-4" /></Link>
                 <div className="min-w-0 flex-1">
-                  <h2 className="truncate text-base font-semibold">{detail.title}</h2>
+                  <h2 className="display truncate text-[26px] leading-tight">{detail.title}</h2>
                   <p className="text-xs text-faint">Started {when(detail.created_at)}</p>
                 </div>
-                <Link to={`/app/chat/${detail.session_id}`} className="inline-flex items-center gap-1.5 rounded-md bg-ink px-3 py-1.5 text-sm font-semibold text-surface hover:bg-ink-hover">
+                <Link to={`/app/chat/${detail.session_id}`} className={buttonClass('primary', 'sm')}>
                   <MessageSquare className="size-4" aria-hidden /> Continue chat
                 </Link>
               </div>
               <ol className="divide-y divide-line">
-                {detail.messages.filter(m => m.text || m.items?.length || m.web_results?.length).map(m => (
+                {/* The opening greeting is stored with each chat but says nothing; leave it out of the transcript. */}
+                {detail.messages.filter(m => m.id !== 'welcome' && (m.text || m.items?.length || m.web_results?.length)).map(m => (
                   <li key={m.id} className={`px-5 py-4 ${m.sender === 'user' ? 'bg-app/60' : ''}`}>
                     <p className="text-xs font-semibold text-faint mb-1 flex items-center gap-1.5">
                       {m.sender === 'user' ? 'You' : 'Recoza'}
@@ -182,7 +201,7 @@ export function HistoryPage() {
                       <ul className="mt-3 grid gap-1.5 sm:grid-cols-2">
                         {m.items.map(it => (
                           <li key={it.item_id}>
-                            <Link to={`/app/items/${encodeURIComponent(it.item_id)}`} className="block truncate rounded-md border border-line bg-app px-3 py-2 text-sm hover:border-brand/40" title={it.title}>
+                            <Link to={`/app/items/${encodeURIComponent(it.item_id)}`} className="block truncate rounded-lg border-[1.5px] border-line bg-app px-3 py-2 text-sm transition-colors hover:border-ink" title={it.title}>
                               {it.title}
                               <span className="ml-1 text-xs text-faint">{it.price_formatted && it.price != null ? it.price_formatted : ''}</span>
                             </Link>

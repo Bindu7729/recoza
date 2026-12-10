@@ -24,6 +24,15 @@ Fix the data first (P0). No amount of styling makes "Toy Item B0829DTJ39 · Pric
 > communities are labelled by their top brands. Explanations are built per item; chat replies, follow-up chips and
 > titles are plain; and Cluster #, Louvain, Degree, ASIN, MMR and "% match" are gone from every page except
 > Settings → Research & system.
+>
+> **Status, 11 Dec 2026 — redesign step done.** The product page, Saved (now Saved + Your feedback; the duplicate
+> past-chats tab is gone), Discover (type chips, sort, photo cards, Show more) and onboarding (two questions, shared
+> interest list, no longer reachable after setup) match the rest of the app.
+>
+> **Status, 11 Dec 2026 — polish step done.** Stock photos removed from the 27 curated items (P0 #4; they show an icon
+> and their headline spec instead), chat has Stop / Copy / Ask again and loading cards, the dislike dialog is restyled,
+> Saved / Discover / History / 404 share one empty state, and Insights / History are cleaned up. No `aurora-*`,
+> `shadow-e1` or `bg-gradient-to-*` classes remain in the app. Still open: Edit-last-message in chat, and the P2 polish.
 
 ---
 

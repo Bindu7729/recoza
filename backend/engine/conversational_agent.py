@@ -12,11 +12,60 @@ try:
     from .memory import UserMemory
     from .ranking import RecommenderRanker, preference_weights
     from .explainer import RecommendationExplainer
+    from .web_search import looks_off_topic
 except (ImportError, ValueError):
     from engine.graph_engine import GraphEngine, TYPE_NAMES
     from engine.memory import UserMemory
     from engine.ranking import RecommenderRanker, preference_weights
     from engine.explainer import RecommendationExplainer
+    from engine.web_search import looks_off_topic
+
+# Allowed values for the LLM fallback (see validate_parsed): anything else it returns is dropped.
+DOMAINS = {'toys', 'games', 'laptops', 'movies', 'photography', 'audio_tech'}
+AUDIENCES = {'Kids (8-12)', 'Toddlers & Preschool', 'Family & Multi-generational', 'Adults & Collectors'}
+TOY_TYPES = {name: tid for tid, name in TYPE_NAMES.items() if tid < 14}
+EXCLUSION_WORD = re.compile(r"^[a-z0-9][a-z0-9 &'-]{1,29}$")
+
+
+def validate_parsed(raw) -> dict:
+    """The LLM's reading of a request, reduced to constraint fields with safe values. The model's output is
+    untrusted: unknown keys and out-of-range values are dropped, never passed on."""
+    if not isinstance(raw, dict) or raw.get('is_shopping') is False:
+        return {}
+    out = {}
+    domain = raw.get('domain_type')
+    if domain in DOMAINS:
+        out['domain_type'] = domain
+    if raw.get('category') in TOY_TYPES and out.get('domain_type') in (None, 'toys', 'games'):
+        out['category_id'] = TOY_TYPES[raw['category']]
+        out['category_name'] = raw['category']
+    try:
+        budget = float(raw.get('max_budget'))
+        # Budgets of 1,000+ are read as rupees elsewhere in the agent, smaller ones as dollars; keep that consistent.
+        if 0 < budget <= 1_000_000 and not (raw.get('currency') == 'USD' and budget >= 1000) \
+                and not (raw.get('currency') == 'INR' and budget < 1000):
+            out['max_budget'] = budget
+    except (TypeError, ValueError):
+        pass
+    try:
+        rating = float(raw.get('min_rating'))
+        if 0 < rating <= 5:
+            out['min_rating'] = rating
+    except (TypeError, ValueError):
+        pass
+    if raw.get('target_audience') in AUDIENCES:
+        out['target_audience'] = raw['target_audience']
+    for flag in ('is_educational', 'is_building'):
+        if raw.get(flag) is True:
+            out[flag] = True
+    words = raw.get('exclusions') if isinstance(raw.get('exclusions'), list) else []
+    excl = {w.strip().lower() for w in words if isinstance(w, str) and EXCLUSION_WORD.match(w.strip().lower())}
+    if excl:
+        out['exclusions'] = set(list(excl)[:5])
+    count = raw.get('count')
+    if isinstance(count, int) and not isinstance(count, bool) and 2 <= count <= 10:  # "a 4-year-old" was once read as count 1
+        out['requested_count'] = count
+    return out
 
 CATEGORY_KEYWORDS = {
     0: ['build', 'lego', 'brick', 'block', 'construct', 'technic', 'mega bloks', 'model building', 'magnetic tiles'],
@@ -62,6 +111,9 @@ def extract_count(text: str) -> Optional[int]:
     return None
 
 class ConversationalAgent:
+    # Optional LLM fallback for requests the keyword rules can't read: (message, categories) -> raw dict or None.
+    parser = None
+
     def __init__(self, engine: GraphEngine, ranker: RecommenderRanker, explainer: RecommendationExplainer):
         self.engine = engine
         self.ranker = ranker
@@ -287,6 +339,21 @@ class ConversationalAgent:
         # STEP 2: Constraint Extraction & Ambiguity Handling
         # -------------------------------------------------------------
         constraints = self.extract_constraints('' if refresh else text, session)
+        understood_by_llm = False
+        if self.parser and not refresh and reply_prefix is None and len(text.split()) >= 3 and not looks_off_topic(text):
+            # The keyword rules found nothing in this message (what came from earlier turns doesn't count):
+            # ask the LLM to read it, then keep only validated fields that don't overwrite anything already known.
+            own = self.extract_constraints(text, {})
+            if not (own['domain_type'] or own['category_id'] is not None or own['max_budget'] or own['min_rating']
+                    or own['target_audience'] or own['is_educational'] or own['is_building'] or own['exclusions']
+                    or own['playstyle'] or own['requested_count']):
+                parsed = validate_parsed(self.parser(text, list(TOY_TYPES)))
+                for key, value in parsed.items():
+                    if key == 'exclusions':
+                        constraints['exclusions'] |= value
+                    elif not constraints.get(key):
+                        constraints[key] = value
+                understood_by_llm = bool(parsed)
         # "no LEGO please" adds an exclusion; searching on that text would only find LEGO and then drop it all.
         is_exclusion_refinement = (
             bool(constraints['exclusions'] - set(session.get('exclusions', set())))
@@ -499,6 +566,7 @@ class ConversationalAgent:
         return {
             'reply': reply,
             'follow_up': bool(reply_prefix),  # cheaper / similar / different / remove: refines the previous answer
+            'understood_by_llm': understood_by_llm,  # the keyword rules found nothing; the LLM fallback read the request
             'category_detected': cat_name or (domain_type.capitalize() if domain_type else None),
             'items': verified_items,
             'clarification_needed': False,

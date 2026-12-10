@@ -1,7 +1,11 @@
-import React, { useState } from 'react'
-import { Sparkles, ArrowRight, Check, Compass, Sliders, DollarSign, Layers } from 'lucide-react'
-import { UserProfile, UserPreferences } from '../../types'
+import { useState } from 'react'
+import { ArrowRight, Check } from 'lucide-react'
+import { motion } from 'motion/react'
+import type { UserProfile } from '../../types'
 import { saveUserPreferences } from '../../api'
+import { INTERESTS } from '../../app/interests'
+import { Logo } from '../../landing/Nav'
+import { buttonClass } from '../../landing/motion'
 
 interface PreferenceSetupProps {
   user: UserProfile
@@ -9,266 +13,98 @@ interface PreferenceSetupProps {
   onSkip: () => void
 }
 
-const AVAILABLE_INTERESTS = [
-  { id: "Building & Construction Sets", label: "Building & Construction Sets", desc: "LEGO, architectural models, and modular bricks" },
-  { id: "Puzzles & Family Board Games", label: "Puzzles & Family Board Games", desc: "Jigsaws, tabletop strategy, and party challenges" },
-  { id: "STEM & Learning Toys", label: "STEM & Learning Toys", desc: "Robotics, science experiments, and logic circuits" },
-  { id: "Arts & Creative Crafts", label: "Arts & Creative Crafts", desc: "Painting, sculpting, jewelry, and DIY projects" },
-  { id: "Pretend Play & Dolls", label: "Pretend Play & Dolls", desc: "Dolls, action figures, miniatures, and imaginative play" },
-  { id: "Vehicles & Action Playsets", label: "Vehicles & Action Playsets", desc: "Die-cast cars, track systems, and RC models" },
-  { id: "Outdoor & Active Play", label: "Outdoor & Active Play", desc: "Active games, ride-ons, and backyard sports" },
+// A typical toy spend, saved as the price ceiling used when a chat names no budget (USD catalog).
+const BUDGETS = [
+  { label: 'Under $25', max: 25 },
+  { label: '$25 to $50', max: 50 },
+  { label: '$50 to $100', max: 100 },
+  { label: 'More than $100', max: 250 },
 ]
 
-export const PreferenceSetup: React.FC<PreferenceSetupProps> = ({ user, onComplete, onSkip }) => {
-  const [selectedInterests, setSelectedInterests] = useState<string[]>(
-    user.preferences?.interests || ["Building & Construction Sets", "Puzzles & Family Board Games"]
-  )
-  const [relevanceWeight, setRelevanceWeight] = useState(user.preferences?.relevance_weight || 80)
-  const [familiarityWeight, setFamiliarityWeight] = useState(user.preferences?.familiarity_weight || 65)
-  const [discoveryWeight, setDiscoveryWeight] = useState(user.preferences?.discovery_weight || 75)
-  const [maxPrice, setMaxPrice] = useState(100)
+/** First-run setup: two quick questions. Ranking sliders stay in Settings → Personalization. */
+export function PreferenceSetup({ user, onComplete, onSkip }: PreferenceSetupProps) {
+  const [interests, setInterests] = useState<string[]>(user.preferences?.interests ?? [])
+  const [budget, setBudget] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const firstName = (user.name || '').split(' ')[0]
 
-  const toggleInterest = (id: string) => {
-    setSelectedInterests(prev => 
-      prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
-    )
-  }
+  const toggle = (id: string) => setInterests(list => (list.includes(id) ? list.filter(x => x !== id) : [...list, id]))
 
-  const handleSave = async () => {
-    setSaving(true)
+  const save = async () => {
+    setSaving(true); setError('')
     try {
-      const prefs: Partial<UserPreferences> = {
-        interests: selectedInterests,
-        relevance_weight: relevanceWeight,
-        familiarity_weight: familiarityWeight,
-        discovery_weight: discoveryWeight,
-        priority_mode: true,
-        price_range: [0, maxPrice]
-      }
-      const res = await saveUserPreferences(user.user_id, prefs)
+      const res = await saveUserPreferences(user.user_id, { interests, ...(budget ? { price_range: [0, budget] as [number, number] } : {}) })
       onComplete(res.user)
-    } catch (err) {
-      console.error('Failed to save preferences:', err)
-      onSkip() // fallback smoothly
-    } finally {
-      setSaving(false)
-    }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save. Try again, or skip for now.')
+    } finally { setSaving(false) }
   }
 
   return (
-    <div className="min-h-screen bg-app text-ink font-sans flex flex-col justify-between relative overflow-hidden px-4 py-8">
-      
-
-      <div className="relative z-10 max-w-3xl w-full mx-auto">
-        
-        {/* Progress Bar & Header */}
-        <div className="flex items-center justify-between mb-8 pb-4 border-b border-line">
-          <div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full aurora-pill text-[11px] font-bold text-brand uppercase mb-2 border border-brand/30">
-              <Sparkles className="w-3 h-3 text-brand" />
-              <span>Step 1 of 1 · First-Time Personalization</span>
-            </div>
-            <h1 className="display text-[40px] md:text-[56px]">
-              Personalize Your Recoza Experience
-            </h1>
-            <p className="text-xs sm:text-sm text-muted mt-1">
-              Select your favorite categories and fine-tune how our graph engine recommends items for you.
-            </p>
-          </div>
-
-          <button
-            onClick={onSkip}
-            className="text-xs font-semibold text-muted hover:text-ink transition-colors cursor-pointer py-2 px-4 rounded-xl hover:bg-surface"
-          >
-            Skip for now
-          </button>
+    <div className="min-h-dvh px-4 pb-16 pt-6 md:px-8">
+      <div className="mx-auto max-w-3xl">
+        <div className="flex items-center justify-between">
+          <Logo />
+          <button onClick={onSkip} className="text-[14px] font-medium text-muted hover:text-ink cursor-pointer">Skip for now</button>
         </div>
 
-        {/* Step Content Card */}
-        <div className="aurora-card rounded-[32px] p-6 sm:p-8 border border-brand/30 shadow-e3 space-y-8">
-          
-          {/* 1. Category Interests */}
-          <div>
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-bold text-ink flex items-center gap-2">
-                <Layers className="w-4 h-4 text-brand" />
-                <span>What are you most interested in exploring?</span>
-              </h3>
-              <span className="text-[11px] text-brand font-mono">
-                {selectedInterests.length} selected
-              </span>
-            </div>
-            <p className="text-xs text-muted mb-4">
-              Pick what they're into. You can change this any time in Settings.
-            </p>
+        <motion.header initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mt-10 md:mt-14">
+          <p className="eyebrow">Welcome{firstName ? `, ${firstName}` : ''}</p>
+          <h1 className="display mt-2 text-[44px] leading-[0.95] md:text-[64px]">Two quick <span className="hl">questions</span></h1>
+          <p className="mt-3 max-w-xl text-[15px] text-muted">So your first recommendations already fit. You can change both any time in Settings.</p>
+        </motion.header>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {AVAILABLE_INTERESTS.map(item => {
-                const isSelected = selectedInterests.includes(item.id)
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => toggleInterest(item.id)}
-                    className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex items-start justify-between gap-3 ${
-                      isSelected
-                        ? 'bg-brand-soft/70 border-brand/30 shadow-sm shadow-e1'
-                        : 'bg-surface border-line/70 hover:border-brand/30'
-                    }`}
-                  >
-                    <div>
-                      <span className={`text-xs font-bold block ${isSelected ? 'text-brand-strong' : 'text-ink'}`}>
-                        {item.label}
-                      </span>
-                      <span className="text-[11px] text-muted leading-snug block mt-0.5">
-                        {item.desc}
-                      </span>
-                    </div>
-
-                    <div className={`w-5 h-5 rounded-lg flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
-                      isSelected ? 'bg-brand text-paper font-bold' : 'border border-line'
-                    }`}>
-                      {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                    </div>
-                  </button>
-                )
-              })}
-            </div>
+        <section className="mt-10" aria-labelledby="q-interests">
+          <h2 id="q-interests" className="label-cond text-[22px]"><span className="text-accent">1.</span> What are they into?</h2>
+          <p className="mt-1 text-[14px] text-muted">Pick as many as you like.</p>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            {INTERESTS.map(({ id, desc }, i) => {
+              const on = interests.includes(id)
+              return (
+                <motion.button key={id} type="button" aria-pressed={on} onClick={() => toggle(id)}
+                  initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 + i * 0.03 }}
+                  className={`flex items-start gap-3 rounded-xl border-[1.5px] p-4 text-left transition-[border-color,box-shadow,transform] duration-150 cursor-pointer ${
+                    on ? 'border-ink bg-surface shadow-[3px_4px_0_var(--hard)] -translate-y-px' : 'border-line bg-surface hover:border-ink/50'}`}>
+                  <span className="min-w-0 flex-1">
+                    <span className="label-cond block text-[17px]">{id}</span>
+                    <span className="mt-0.5 block text-[13px] text-muted">{desc}</span>
+                  </span>
+                  <span className={`grid size-6 shrink-0 place-items-center rounded-md border-2 transition-colors ${on ? 'border-ink bg-accent text-paper' : 'border-line'}`} aria-hidden>
+                    {on && <Check className="size-3.5" strokeWidth={3} />}
+                  </span>
+                </motion.button>
+              )
+            })}
           </div>
+        </section>
 
-          {/* 2. Priority Sliders */}
-          <div className="pt-6 border-t border-line">
-            <h3 className="text-sm font-bold text-ink mb-2 flex items-center gap-2">
-              <Sliders className="w-4 h-4 text-brand" />
-              <span>Discovery & Ranking Priorities</span>
-            </h3>
-            <p className="text-xs text-muted mb-5">
-              Control the balance between high relevance, familiar brands, and serendipitous discovery:
-            </p>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
-              {/* Relevance */}
-              <div className="p-4 rounded-2xl bg-surface border border-line/70">
-                <div className="flex justify-between text-xs font-medium text-muted mb-1.5">
-                  <span>Personal Relevance</span>
-                  <span className="text-brand font-mono font-bold text-xs">{relevanceWeight}%</span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  value={relevanceWeight}
-                  onChange={e => setRelevanceWeight(Number(e.target.value))}
-                  className="w-full h-1.5 bg-line rounded-lg appearance-none cursor-pointer"
-                />
-                <span className="text-[11px] text-faint mt-2 block leading-tight">
-                  Weight past interactions
-                </span>
-              </div>
-
-              {/* Familiarity */}
-              <div className="p-4 rounded-2xl bg-surface border border-line/70">
-                <div className="flex justify-between text-xs font-medium text-muted mb-1.5">
-                  <span>Something Familiar</span>
-                  <span className="text-brand font-mono font-bold text-xs">{familiarityWeight}%</span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  value={familiarityWeight}
-                  onChange={e => setFamiliarityWeight(Number(e.target.value))}
-                  className="w-full h-1.5 bg-line rounded-lg appearance-none cursor-pointer"
-                />
-                <span className="text-[11px] text-faint mt-2 block leading-tight">
-                  Prioritize known brands
-                </span>
-              </div>
-
-              {/* Discovery */}
-              <div className="p-4 rounded-2xl bg-surface border border-line/70">
-                <div className="flex justify-between text-xs font-medium text-muted mb-1.5">
-                  <span>New Discoveries</span>
-                  <span className="text-brand font-mono font-bold text-xs">{discoveryWeight}%</span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  value={discoveryWeight}
-                  onChange={e => setDiscoveryWeight(Number(e.target.value))}
-                  className="w-full h-1.5 bg-line rounded-lg appearance-none cursor-pointer"
-                />
-                <span className="text-[11px] text-faint mt-2 block leading-tight">
-                  More variety in results
-                </span>
-              </div>
-            </div>
+        <section className="mt-10" aria-labelledby="q-budget">
+          <h2 id="q-budget" className="label-cond text-[22px]"><span className="text-accent">2.</span> What do you usually spend on a toy?</h2>
+          <p className="mt-1 text-[14px] text-muted">Used when you don't mention a budget in chat.</p>
+          <div role="radiogroup" aria-labelledby="q-budget" className="mt-4 flex flex-wrap gap-2">
+            {BUDGETS.map(b => (
+              <button key={b.max} type="button" role="radio" aria-checked={budget === b.max} onClick={() => setBudget(budget === b.max ? null : b.max)}
+                className={`rounded-full border-[1.5px] px-4 py-2 text-[14px] font-medium transition-colors cursor-pointer ${
+                  budget === b.max ? 'border-ink bg-ink text-paper' : 'border-line bg-surface hover:border-ink'}`}>
+                {b.label}
+              </button>
+            ))}
           </div>
+        </section>
 
-          {/* 3. Target Budget */}
-          <div className="pt-6 border-t border-line flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div>
-              <h4 className="text-xs font-bold text-ink flex items-center gap-1.5">
-                <DollarSign className="w-3.5 h-3.5 text-brand" />
-                <span>Preferred Maximum Price:</span>
-                <span className="text-brand font-mono text-sm font-extrabold ml-1">${maxPrice}</span>
-              </h4>
-              <p className="text-[11px] text-muted mt-0.5">Filter items to align with your desired budget.</p>
-            </div>
-
-            <div className="w-full sm:w-64">
-              <input
-                type="range"
-                min="20"
-                max="250"
-                step="5"
-                value={maxPrice}
-                onChange={e => setMaxPrice(Number(e.target.value))}
-                className="w-full h-1.5 bg-line rounded-lg appearance-none cursor-pointer"
-              />
-            </div>
-          </div>
-
-          {/* Action Button */}
-          <div className="pt-4 border-t border-line flex items-center justify-end gap-3">
-            <button
-              type="button"
-              onClick={onSkip}
-              className="text-xs font-semibold text-muted hover:text-ink transition-colors cursor-pointer px-4 py-2.5 rounded-full"
-            >
-              Skip
-            </button>
-
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={saving}
-              className="aurora-btn-glow px-6 py-2.5 rounded-full text-xs sm:text-sm font-bold text-ink transition-all hover:scale-105 active:scale-100 cursor-pointer flex items-center gap-2"
-            >
-              {saving ? (
-                <>
-                  <div className="w-3.5 h-3.5 border-2 border-paper border-t-transparent rounded-full animate-spin" />
-                  <span>Saving Preferences...</span>
-                </>
-              ) : (
-                <>
-                  <span>Save Preferences & Continue</span>
-                  <ArrowRight className="w-4 h-4" />
-                </>
-              )}
+        <div className="mt-12 flex flex-wrap items-center justify-between gap-4 border-t-[1.5px] border-line pt-6">
+          <p className="text-[14px] text-muted">
+            {interests.length ? `${interests.length} interest${interests.length > 1 ? 's' : ''} picked` : 'Nothing picked yet: that’s fine too.'}
+          </p>
+          <div className="flex items-center gap-3">
+            {error && <p role="alert" className="text-[13px] text-danger">{error}</p>}
+            <button onClick={save} disabled={saving} className={buttonClass('primary', 'lg')}>
+              {saving ? 'Saving…' : <>Start exploring <ArrowRight className="size-4" aria-hidden /></>}
             </button>
           </div>
-
         </div>
-
       </div>
-
-      <div className="relative z-10 text-center text-[11px] text-faint mt-8">
-        <span>You can always update your preferences later from your dashboard.</span>
-      </div>
-
     </div>
   )
 }

@@ -1,9 +1,10 @@
 /** Route-level wrappers: read the URL, wire existing components to navigation and the app shell. */
-import { Link, useLocation, useNavigate, useParams } from 'react-router'
-import { Dashboard } from '../components/dashboard/Dashboard'
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
+import { Dashboard, STARTERS } from '../components/dashboard/Dashboard'
+import { buttonClass } from '../landing/motion'
 import { CatalogExplorer } from '../components/CatalogExplorer'
 import { ItemDetail } from '../components/ItemDetail'
-import { SavedItemsView } from '../components/saved/SavedItemsView'
+import { SavedItemsView, type SavedTab } from '../components/saved/SavedItemsView'
 import { PreferenceSetup } from '../components/onboarding/PreferenceSetup'
 import { AuthPage } from '../components/auth/AuthPage'
 import { recordInteraction, saveUserPreferences, submitFeedback, toggleSavedItem } from '../api'
@@ -39,8 +40,17 @@ export function ChatPage() {
 }
 
 export function DiscoverPage() {
+  const { user } = useAuth()
+  const shell = useShell()
   const navigate = useNavigate()
-  return <CatalogExplorer onOpenItemDetail={item => navigate(itemPath(item))} />
+  if (!user) return null
+  return (
+    <CatalogExplorer
+      onOpenItemDetail={item => navigate(itemPath(item))}
+      savedIds={shell.savedIds}
+      onToggleSave={item => toggleSavedItem(user.user_id, item.item_id).then(shell.refreshSaved).catch(() => {})}
+    />
+  )
 }
 
 export function ItemPage() {
@@ -62,18 +72,19 @@ export function ItemPage() {
   )
 }
 
-export function SavedPage({ tab }: { tab: 'saved' | 'history' | 'feedback' }) {
+export function SavedPage({ tab }: { tab: SavedTab }) {
   const { user } = useAuth()
+  const shell = useShell()
   const navigate = useNavigate()
   if (!user) return null
   return (
     <SavedItemsView
       user={user}
       tab={tab}
-      onTabChange={t => navigate(`/app/${t}`)} // 'history' opens the dedicated History page
-      onResumeChat={id => navigate(`/app/chat/${id}`)}
+      onTabChange={t => navigate(`/app/${t}`)}
       onStartChat={() => navigate('/app/chat')}
       onOpenItemDetail={item => navigate(itemPath(item))}
+      onSavedChanged={shell.refreshSaved}
     />
   )
 }
@@ -82,6 +93,8 @@ export function OnboardingPage() {
   const { user, setUser } = useAuth()
   const navigate = useNavigate()
   if (!user) return null
+  // Only for the first visit; later changes happen in Settings → Personalization.
+  if (!user.is_first_time) return <Navigate to="/app/chat" replace />
   return (
     <PreferenceSetup
       user={user}
@@ -117,18 +130,35 @@ export function AuthRoute({ mode }: { mode: 'login' | 'register' }) {
 export function NotFoundPage() {
   // Inside the app, stay in the app: no link out to the public landing page.
   const inApp = useLocation().pathname.startsWith('/app')
+  const navigate = useNavigate()
   return (
-    <div className="min-h-[70vh] grid place-items-center px-5 text-center">
-      <div>
-        <p className="font-mono text-sm text-faint">404</p>
-        <h1 className="display mt-2 text-[44px] md:text-[64px]">This page does not exist</h1>
+    <div className="min-h-[70vh] grid place-items-center px-5 py-12 text-center">
+      <div className="max-w-2xl">
+        <p className="eyebrow">Error 404</p>
+        <h1 className="display mt-2 text-[44px] md:text-[64px]">This page does not <span className="hl">exist</span></h1>
         <p className="mt-3 text-muted">The link may be old, or the address has a typo.</p>
-        <div className="mt-6 flex justify-center gap-3">
+        {inApp && (
+          <>
+            <p className="mt-8 text-[14px] font-medium">Or ask the assistant something:</p>
+            <ul className="mt-3 grid gap-2 text-left sm:grid-cols-2">
+              {STARTERS.map(({ icon: Icon, label, prompt }) => (
+                <li key={label}>
+                  <button type="button" onClick={() => navigate('/app/chat', { state: { prompt } })}
+                    className="flex w-full items-center gap-3 rounded-xl border-[1.5px] border-line bg-surface p-3 text-left transition-colors hover:border-ink cursor-pointer">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-lg border-2 border-ink bg-accent text-paper"><Icon className="size-4" aria-hidden /></span>
+                    <span className="min-w-0"><span className="label-cond block text-[16px]">{label}</span><span className="block truncate text-[12.5px] text-muted">{prompt}</span></span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        <div className="mt-8 flex justify-center gap-3">
           {inApp
             ? <Link to="/app/chat" className={btnPrimary}>Back to the assistant</Link>
             : <>
                 <Link to="/" className={btnPrimary}>Go to home</Link>
-                <Link to="/app/chat" className="inline-flex items-center rounded-md border border-line bg-surface px-4 py-2.5 text-sm font-semibold hover:bg-surface-muted">Open the app</Link>
+                <Link to="/app/chat" className={buttonClass('secondary')}>Open the app</Link>
               </>}
         </div>
       </div>

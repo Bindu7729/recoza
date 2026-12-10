@@ -14,10 +14,25 @@ const timeAgo = (ts?: number) => {
   return `${Math.round(s / 86400)} d ago`
 }
 
+const REASONS: Record<string, string> = {
+  outside_budget: 'Over budget', wrong_category: 'Not what I wanted', poor_recommendation: 'Poor match',
+  already_own: 'Already own it', conversational_removal: 'Removed in chat', other: 'Other',
+}
+
+type Activity = InsightsData['activity']['recent'][number]
+/** The same question asked again within 10 minutes (and answered the same way) is one row with a count. */
+const collapse = (rows: Activity[]) => rows.reduce<{ row: Activity; times: number }[]>((out, row) => {
+  const last = out[out.length - 1]
+  if (last && last.row.query.trim().toLowerCase() === row.query.trim().toLowerCase() && last.row.mode === row.mode
+      && Math.abs((last.row.timestamp || 0) - (row.timestamp || 0)) < 600) last.times += 1
+  else out.push({ row, times: 1 })
+  return out
+}, [])
+
 function Card({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-xl border border-line bg-surface shadow-e1 p-5 sm:p-6">
-      <h2 className="text-base font-semibold">{title}</h2>
+    <section className="rounded-2xl border-[1.5px] border-line bg-surface p-5 sm:p-6">
+      <h2 className="label-cond text-[19px]">{title}</h2>
       {description && <p className="mt-1 text-sm text-muted">{description}</p>}
       <div className="mt-4">{children}</div>
     </section>
@@ -76,9 +91,11 @@ export function InsightsPage() {
   const maxW = Math.max(...data.history.map(h => h.weight), 0)
   const maxA = Math.max(...data.affinity.map(a => a.weight), 0)
   const tiles = [
-    ['Interactions', counts.interactions], ['Liked', counts.liked], ['Disliked', counts.disliked],
-    ['Saved', counts.saved], ['Feedback events', counts.feedback], ['Questions asked', counts.queries],
+    ['Products opened', counts.interactions], ['Liked', counts.liked], ['Passed on', counts.disliked],
+    ['Saved', counts.saved], ['Questions asked', counts.queries],
   ] as const
+  const recent = collapse(data.activity.recent)
+  const shownQuestions = data.activity.recent.length
 
   return (
     <div className="mx-auto max-w-5xl px-4 md:px-8 pt-6 pb-12 md:pt-10">
@@ -95,9 +112,9 @@ export function InsightsPage() {
         This is the long-term half of its memory; constraints from the current chat are not shown here.
       </PageHeader>
 
-      <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-6">
+      <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-6">
         {tiles.map(([label, n]) => (
-          <div key={label} className="rounded-xl border border-line bg-surface p-4">
+          <div key={label} className="rounded-2xl border-[1.5px] border-line bg-surface p-4">
             <dt className="text-xs text-faint">{label}</dt>
             <dd className="display mt-1 text-[34px] leading-none">{n}</dd>
           </div>
@@ -106,12 +123,12 @@ export function InsightsPage() {
 
       <Card
         title="Search activity"
-        description="Every question you asked and how it was answered: from the catalog graph, from a web search (products the catalog does not carry), or from the project knowledge base."
+        description="How your questions were answered: from the Recoza catalog, by web search (for products the catalog doesn't carry), or from what Recoza knows about itself."
       >
         <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
           {([['Catalog answers', data.activity.by_mode.catalog, Search], ['Web searches', data.activity.by_mode.web, Globe],
             ['Project questions', data.activity.by_mode.project, MessageSquare], ['No match', data.activity.by_mode.none, Search]] as const).map(([label, n, Icon]) => (
-            <div key={label} className="rounded-lg border border-line bg-app px-3 py-2.5">
+            <div key={label} className="rounded-xl border-[1.5px] border-line bg-app px-3 py-2.5">
               <dt className="flex items-center gap-1.5 text-xs text-faint"><Icon className="size-3.5" aria-hidden />{label}</dt>
               <dd className="display mt-1 text-[26px] leading-none">{n}</dd>
             </div>
@@ -120,8 +137,9 @@ export function InsightsPage() {
         {data.activity.recent.length === 0 ? (
           <p className="text-sm text-faint">No searches yet. Ask the assistant something and it will appear here straight away.</p>
         ) : (
+          <>
           <ul className="divide-y divide-line">
-            {data.activity.recent.map((e, i) => (
+            {recent.map(({ row: e, times }, i) => (
               <li key={`${e.timestamp}-${i}`} className="flex items-center gap-3 py-2 text-sm">
                 <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-medium ${
                   e.mode === 'web' ? 'border-stamp-line bg-stamp-soft text-stamp'
@@ -130,20 +148,25 @@ export function InsightsPage() {
                   {e.mode === 'web' ? 'Web' : e.mode === 'catalog' ? 'Catalog' : e.mode === 'project' ? 'Project' : 'No match'}
                 </span>
                 <Link to={`/app/history/${e.session_id}`} className="min-w-0 flex-1 truncate hover:text-brand" title="Open this conversation">“{e.query}”</Link>
+                {times > 1 && <span className="shrink-0 rounded-full bg-surface-muted px-1.5 font-mono text-[11px] text-muted" title={`Asked ${times} times`}>×{times}</span>}
                 <span className="shrink-0 text-xs text-faint">{e.results} result{e.results === 1 ? '' : 's'} · {timeAgo(e.timestamp)}</span>
               </li>
             ))}
           </ul>
+          {data.activity.total > shownQuestions && (
+            <p className="mt-3 text-[12.5px] text-faint">Showing your latest {shownQuestions} of {data.activity.total} questions.</p>
+          )}
+          </>
         )}
       </Card>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[1.4fr_1fr]">
         <Card
           title="Long-term memory"
-          description="Products you interacted with, recent ones counting most. Likes count extra; products you passed on count for nothing."
+          description="Products you interacted with, compared with your strongest signal. Recent ones count most, likes count extra, and products you passed on count for nothing."
         >
           {data.history.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-line px-4 py-8 text-center text-sm text-faint">
+            <p className="rounded-xl border-[1.5px] border-dashed border-line px-4 py-8 text-center text-sm text-faint">
               Nothing learned yet. Open, like or save products to build your profile.{' '}
               <Link to="/app/discover" className="text-brand font-medium hover:underline">Browse the catalog</Link>
             </p>
@@ -151,7 +174,7 @@ export function InsightsPage() {
             <ul className="space-y-2.5" aria-label="Weighted interaction history, newest first">
               {data.history.map((h, i) => (
                 <Bar
-                  key={`${h.item_id}-${i}`} label={h.title} value={h.weight} max={maxW} display={h.weight.toFixed(2)}
+                  key={`${h.item_id}-${i}`} label={h.title} value={h.weight} max={maxW} display={`${Math.round(maxW ? (h.weight / maxW) * 100 : 0)}%`}
                   tone={h.disliked ? 'muted' : h.liked ? 'stamp' : 'brand'}
                   note={h.liked ? <ThumbsUp className="inline size-3 ml-1.5 text-stamp" aria-label="liked" /> : h.disliked ? <ThumbsDown className="inline size-3 ml-1.5 text-faint" aria-label="disliked" /> : null}
                 />
@@ -163,7 +186,7 @@ export function InsightsPage() {
         <div className="space-y-6">
           <Card title="Brands you lean towards" description="Groups of products people buy together, named by their top brands. Recommendations lean towards the groups you use most.">
             {data.affinity.length === 0
-              ? <p className="text-sm text-faint">No community signal yet.</p>
+              ? <p className="text-sm text-faint">Nothing yet. Open, like or save a few products.</p>
               : <ul className="space-y-2.5">{data.affinity.map(a => (
                   <Bar key={a.community_id} label={a.community} value={a.weight} max={maxA} display={`${Math.round(a.weight * 100)}%`} />
                 ))}</ul>}
@@ -179,7 +202,10 @@ export function InsightsPage() {
                       : <ThumbsUp className="size-4 mt-0.5 text-brand shrink-0" aria-label={f.type} />}
                     <span className="min-w-0">
                       <Link to={`/app/items/${encodeURIComponent(f.item_id)}`} className="block truncate hover:text-brand">{f.title || f.item_id}</Link>
-                      <span className="text-xs text-faint">{f.type}{f.reason && f.reason !== 'Not specified' ? ` · ${f.reason.replace(/_/g, ' ')}` : ''} · {timeAgo(f.timestamp)}</span>
+                      <span className="text-xs text-faint">
+                        {f.type === 'like' ? 'Liked' : f.type === 'save' ? 'Saved' : f.type === 'unsave' ? 'Unsaved' : 'Passed on'}
+                        {f.reason && REASONS[f.reason] ? ` · ${REASONS[f.reason]}` : ''} · {timeAgo(f.timestamp)}
+                      </span>
                     </span>
                   </li>
                 ))}
@@ -187,11 +213,6 @@ export function InsightsPage() {
             )}
           </Card>
 
-          <Card title="Recent questions">
-            {data.recent_queries.length === 0 ? <p className="text-sm text-faint">No questions yet.</p> : (
-              <ul className="space-y-1.5 text-sm text-muted">{data.recent_queries.map((q, i) => <li key={i} className="truncate">“{q}”</li>)}</ul>
-            )}
-          </Card>
         </div>
       </div>
 

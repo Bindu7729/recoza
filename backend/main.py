@@ -77,6 +77,8 @@ store = PersistentStore()
 auth_store = AuthStore(graph_engine, load_state=store.get_memory_state)
 knowledge = KnowledgeBase(os.path.join(current_dir, "knowledge"))
 assistant = GroqAssistant(config.GROQ_API_KEY, config.GROQ_MODEL, knowledge)
+# Requests the keyword rules cannot read are passed to the LLM, which only fills validated constraint fields.
+agent.parser = assistant.parse_request
 print("Recoza engines & persistent storage initialized successfully!")
 print(f"Supabase auth: {'on' if config.SUPABASE_ENABLED else 'off (local accounts)'} | "
       f"Groq LLM: {'on, ' + config.GROQ_MODEL if config.GROQ_ENABLED else 'off (rule-based replies)'} | "
@@ -314,16 +316,20 @@ def get_catalog(
     category: Optional[str] = None,
     community_id: Optional[int] = None,
     min_rating: Optional[float] = 0.0,
+    sort: str = "relevance",
     limit: int = 18,
     offset: int = 0
 ):
+    if sort not in ("relevance", "rating", "reviews", "price_low", "price_high"):
+        raise HTTPException(status_code=400, detail="Unknown sort order.")
     return graph_engine.search_items(
         query=q,
         category=category,
         community_id=community_id,
         min_rating=min_rating,
-        limit=limit,
-        offset=offset
+        sort=sort,
+        limit=min(max(limit, 1), 60),
+        offset=max(offset, 0)
     )
 
 @app.get("/api/catalog/{item_id}")
@@ -680,66 +686,71 @@ def get_user_feedback(user_id: str = Depends(require_user)):
         "saved_count": len(memory.saved_items)
     }
 
+def _load_json(name: str) -> dict:
+    path = os.path.join(data_dir, name)
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _pct(new: float, old: float) -> str:
+    return f"{(new - old) / old * 100:+.0f}%" if old else "n/a"
+
+
 @app.get("/api/evaluate")
 def get_evaluation_benchmarks():
-    benchmark_file = os.path.join(data_dir, "benchmark_results_verified.json")
-    results = {}
-    if os.path.exists(benchmark_file):
-        try:
-            with open(benchmark_file, "r", encoding="utf-8") as f:
-                results = json.load(f)
-        except Exception as e:
-            results = {"error": str(e)}
+    """Benchmark results re-run by tests/run_offline_benchmark.py (see its docstring for the protocol), next to the
+    originally reported numbers, which that script could not reproduce."""
+    sampled = _load_json("benchmark_results_reproduced.json")       # test item vs 99 sampled items
+    full = _load_json("benchmark_results_reproduced_full.json")      # test item vs the whole catalog
+    reported = _load_json("benchmark_results_verified.json")         # numbers from the original, unpublished script
+    protocol = sampled.pop("_protocol", {})
+    full.pop("_protocol", None)
 
-    ablations = [
-        {
-            "configuration": "GraphRAG-MAR (Full Proposed)",
-            "hr_10": 0.2200,
-            "ndcg_10": 0.1417,
-            "comm_ild_10": 0.2088,
-            "diversity_delta": "+55.6%",
-            "description": "Full model with Dynamic Memory decay (alpha=0.85), Community Graph Retrieval, and MMR Diversity (lambda=0.7)."
-        },
-        {
-            "configuration": "w/o MMR Diversity (lambda=1.0)",
-            "hr_10": 0.2150,
-            "ndcg_10": 0.1385,
-            "comm_ild_10": 0.1342,
-            "diversity_delta": "-35.7%",
-            "description": "Diversity collapses, trapping recommendations inside single-community echo chambers."
-        },
-        {
-            "configuration": "w/o Dynamic Memory Decay (alpha=1.0)",
-            "hr_10": 0.1800,
-            "ndcg_10": 0.1195,
-            "comm_ild_10": 0.2012,
-            "diversity_delta": "-3.6%",
-            "description": "Static preference memory without recency weighting; fails to adapt to shifting user interests."
-        },
-        {
-            "configuration": "w/o Community Graph (Flat Text Only)",
-            "hr_10": 0.1250,
-            "ndcg_10": 0.0890,
-            "comm_ild_10": 0.5820,
-            "diversity_delta": "N/A",
-            "description": "Removes co-occurrence graph topology; recall collapses without relational item neighborhoods."
-        }
-    ]
+    base, ours, no_decay = (sampled.get(k, {}) for k in ("CG-MAR (Base)", "GraphRAG-MAR (Proposed)", "GraphRAG-MAR w/o decay"))
+    ablations = []
+    if ours and base:
+        ablations = [
+            {"configuration": "GraphRAG-MAR (memory decay + MMR)", "hr_10": ours["HR@10"], "ndcg_10": ours["NDCG@10"],
+             "comm_ild_10": ours["Comm_ILD@10"], "diversity_delta": None,
+             "description": f"The app's ranker as configured: decay α = {protocol.get('memory_decay', 0.85)}, MMR λ = {protocol.get('mmr_lambda', 0.65)}."},
+            {"configuration": "Without MMR (λ = 1.0)", "hr_10": base["HR@10"], "ndcg_10": base["NDCG@10"],
+             "comm_ild_10": base["Comm_ILD@10"], "diversity_delta": _pct(base["Comm_ILD@10"], ours["Comm_ILD@10"]),
+             "description": "Same ranker without diversity re-ranking (the CG-MAR base row). Similar accuracy, far less variety across communities."},
+        ]
+        if no_decay:
+            ablations.append({"configuration": "Without memory decay (α = 1.0)", "hr_10": no_decay["HR@10"], "ndcg_10": no_decay["NDCG@10"],
+                              "comm_ild_10": no_decay["Comm_ILD@10"], "diversity_delta": _pct(no_decay["Comm_ILD@10"], ours["Comm_ILD@10"]),
+                              "description": "Every past interaction counts equally. No measurable change in accuracy on this data."})
+
+    takeaways = []
+    if ours and base:
+        ci_o, ci_b = ours.get("HR@10_95CI", [0, 0]), base.get("HR@10_95CI", [0, 0])
+        overlap = ci_o[0] <= ci_b[1] and ci_b[0] <= ci_o[1]
+        takeaways = [
+            f"MMR re-ranking raises community diversity (Comm-ILD@10) from {base['Comm_ILD@10']:.3f} to {ours['Comm_ILD@10']:.3f} "
+            f"({_pct(ours['Comm_ILD@10'], base['Comm_ILD@10'])}).",
+            f"Accuracy: HR@10 is {ours['HR@10']:.3f} with MMR and {base['HR@10']:.3f} without"
+            + (" — the 95% intervals overlap, so there is no measurable accuracy difference." if overlap else "."),
+            f"Ranking takes about {ours['Latency_ms']:.0f} ms per user on the benchmark machine.",
+            "The originally reported numbers (HR@10 0.220 vs 0.200) could not be reproduced with this protocol.",
+        ]
 
     stats = graph_engine.get_stats()
     return {
-        "dataset": "Recoza Multi-Domain Catalog (Laptops, Movies, Creator Gear, Tech & Games)",
+        "dataset": "Amazon Toys & Games (Amazon Reviews 2023): chronological leave-one-out",
         "catalog_items": stats['total_items'],
         "graph_edges": stats['graph_edges'],
         "communities": stats['unique_communities'],
         "modularity_q": stats['modularity_q'],
-        "benchmarks": results,
+        "protocol": protocol,
+        "benchmarks": sampled,
+        "benchmarks_full_catalog": full,
+        "benchmarks_reported": reported,
         "ablation_study": ablations,
-        "key_takeaways": [
-            "GraphRAG-MAR achieves +10.0% relative improvement in HR@10 (0.220 vs 0.200) compared to base CG-MAR.",
-            "Intra-list community diversity (Comm-ILD@10) increases by +55.6% (0.2088 vs 0.1342), breaking community filter bubbles.",
-            "Sub-millisecond latency (0.26ms) ensures instantaneous real-time conversational responses."
-        ]
+        "key_takeaways": takeaways,
     }
 
 @app.post("/api/user/interaction")

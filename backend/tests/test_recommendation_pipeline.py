@@ -133,11 +133,14 @@ class TestRecozaEndToEnd(unittest.TestCase):
         print(f"\n[PASS] Scenario 8: Ranking relevance verified (Rank 1 score: {score1:.4f} >= Rank {len(items)} score: {score_last:.4f}).")
 
     def test_09_image_consistency(self):
-        """Scenario 9: Every item has a valid, non-empty image URL."""
+        """Scenario 9: An image is either absent (the UI shows a placeholder) or a real https link, never a stock photo."""
         res = self.agent.process_message("Show laptops for programming", self.memory, session_id="s9")
+        self.assertTrue(res['items'])
         for it in res['items']:
-            self.assertTrue(it.get('image_url') and len(it['image_url']) > 10,
-                            f"Item {it['item_id']} missing valid image URL")
+            url = it.get('image_url')
+            if url:
+                self.assertTrue(url.startswith('https://'), f"Item {it['item_id']} has a non-https image URL")
+            self.assertNotIn('unsplash', url or '', f"Item {it['item_id']} still uses a stock photo")
         print("\n[PASS] Scenario 9: Image consistency verified across all candidates.")
 
     def test_10_explanation_quality(self):

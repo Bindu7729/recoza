@@ -30,6 +30,8 @@ export interface Item {
   rating_number: number | null;
   /** false for items the source dataset never described (placeholder "Toy Item <ASIN>" title). */
   has_details?: boolean;
+  /** Curated items only: key specs, ' | '-separated. */
+  specs?: string;
   price: number | null;
   price_formatted?: string;
   community_name?: string;
@@ -101,6 +103,8 @@ export interface ChatMessage {
   /** Constraints active after this turn (editable chips). */
   constraints?: ChatConstraints;
   streaming?: boolean;
+  /** The user pressed Stop: the text and products are what had arrived by then. */
+  stopped?: boolean;
   /** 'web' when the answer came from web search (product not in the catalog). */
   mode?: string;
   web_results?: WebProduct[];
@@ -168,6 +172,7 @@ export interface BenchmarkMetrics {
   "NDCG@10": number;
   "Comm_ILD@10": number;
   "Latency_ms": number;
+  "HR@10_95CI"?: [number, number];
 }
 
 export interface AblationItem {
@@ -185,7 +190,13 @@ export interface EvaluationData {
   graph_edges: number;
   communities: number;
   modularity_q: number;
+  /** Re-run by backend/tests/run_offline_benchmark.py: test item vs 99 sampled items. */
   benchmarks: Record<string, BenchmarkMetrics>;
+  /** Same re-run, test item vs the whole catalog. */
+  benchmarks_full_catalog?: Record<string, BenchmarkMetrics>;
+  /** Numbers from the original script, which the re-run could not reproduce. */
+  benchmarks_reported?: Record<string, BenchmarkMetrics>;
+  protocol?: { test_users?: number; train_interactions?: number; mmr_lambda?: number; generated_at?: string };
   ablation_study: AblationItem[];
   key_takeaways: string[];
 }

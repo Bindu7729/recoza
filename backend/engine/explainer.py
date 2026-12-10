@@ -113,7 +113,9 @@ class RecommendationExplainer:
         # 4. Context lines for the product page, in plain words
         affinity = memory.get_community_affinity(self.engine.item_to_comm) if memory else {}
         pct = int(affinity.get(cid, 0.0) * 100)
-        if pct > 0:
+        if cid not in self.engine.community_labels:
+            group_line = ""  # curated items (laptops, movies, gear) are not in the purchase graph
+        elif pct > 0:
             group_line = f"{pct}% of your history is in the same group of products people buy together ({group})."
         else:
             group_line = f"Added for variety: people who buy {group} products also buy this."

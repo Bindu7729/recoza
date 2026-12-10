@@ -44,7 +44,8 @@ export function askEngine(message: string, mode: 'products' | 'full' = 'products
 /** Amazon answers a missing image with a 1x1 GIF and HTTP 200, so a tiny "loaded" image counts as failed too. */
 export function ProductImage({ src, alt, className = '', fallback = null }: { src?: string | null; alt: string; className?: string; fallback?: ReactNode }) {
   const [failed, setFailed] = useState(false)
-  if (!src || failed) return <>{fallback}</>
+  // Chats saved before 11 Dec 2026 still carry the old stock photos of curated items; they showed a different product.
+  if (!src || failed || src.includes('images.unsplash.com')) return <>{fallback}</>
   return (
     <img
       src={src} alt={alt} loading="lazy" decoding="async"

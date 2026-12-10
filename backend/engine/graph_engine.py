@@ -280,9 +280,12 @@ class GraphEngine:
         # Image URL
         # The ASIN image pattern only works for older listings; for items the dataset never described it returns
         # a 1x1 GIF (or hangs), so don't guess one for them.
+        # Curated items (LAP_…, MOV_…) aren't on Amazon at all, and have no photo rather than a stock one.
         placeholder_title = meta.get('title', '').startswith('Toy Item ') or not meta.get('title')
+        is_asin = bool(re.fullmatch(r"B0[A-Z0-9]{8}", item_id))
         image_url = meta.get('image') or meta.get('image_url') or (
-            None if placeholder_title else f"https://images-na.ssl-images-amazon.com/images/P/{item_id}.01._SX300_SCLZZZZZZZ_.jpg")
+            f"https://images-na.ssl-images-amazon.com/images/P/{item_id}.01._SX300_SCLZZZZZZZ_.jpg"
+            if is_asin and not placeholder_title else None)
         
         # Items the dataset never described carry a placeholder title and made-up numbers (4.0 stars,
         # 10 reviews, store "Unknown"). Report those as missing instead of passing them on as facts.
@@ -339,7 +342,8 @@ class GraphEngine:
         offset: int = 0,
         domain_type: str = None,
         is_educational: bool = False,
-        is_building: bool = False
+        is_building: bool = False,
+        sort: str = 'relevance'
     ) -> dict:
         results = []
         q_lower = query.lower().strip() if query else ""
@@ -418,6 +422,16 @@ class GraphEngine:
             
         # Sort by match_score first, then popularity, then rating
         results.sort(key=lambda x: (x.get('text_match_score', 0), x['popularity'], x['average_rating'] or 0), reverse=True)
+        # Discover's sort menu. Python's sort is stable, so ties keep the relevance order above.
+        if sort == 'rating':
+            results.sort(key=lambda x: ((x['average_rating'] or 0) if (x['rating_number'] or 0) >= 20 else 0,
+                                        x['rating_number'] or 0), reverse=True)
+        elif sort == 'reviews':
+            results.sort(key=lambda x: x['rating_number'] or 0, reverse=True)
+        elif sort in ('price_low', 'price_high'):
+            priced = [r for r in results if r['price'] is not None]
+            priced.sort(key=lambda x: x['price'], reverse=sort == 'price_high')
+            results = priced + [r for r in results if r['price'] is None]  # unpriced last either way
         total = len(results)
         paginated = results[offset: offset + limit]
         

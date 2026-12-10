@@ -14,6 +14,7 @@ import time
 import urllib.error
 import urllib.request
 from collections import Counter, defaultdict, deque
+from typing import Optional
 
 _TOKEN = re.compile(r"[a-z0-9@\-]+")
 _STOP = set("the a an and or of to in on for with is are be it this that what how why does do can i you me my we our your from by as at was were will would should could about which who when where there their recoza".split())
@@ -206,6 +207,41 @@ class GroqAssistant:
         with self._open(messages) as res:
             data = json.loads(res.read().decode("utf-8"))
         return data["choices"][0]["message"]["content"].strip()
+
+    PARSE_PROMPT = (
+        "You turn one shopping request into JSON for a product search. Reply with a JSON object only, using exactly "
+        "these keys (use null or [] when the request doesn't say):\n"
+        '{"is_shopping": bool, "domain_type": one of "toys","games","laptops","movies","photography","audio_tech" or null, '
+        '"category": one of %s or null, "max_budget": number or null, "currency": "USD" or "INR" or null, '
+        '"min_rating": number 0-5 or null, "target_audience": one of "Kids (8-12)","Toddlers & Preschool",'
+        '"Family & Multi-generational","Adults & Collectors" or null, "is_educational": bool, "is_building": bool, '
+        '"exclusions": [short words to avoid], "count": number of results asked for (2-10), only if the request says how many, else null}\n'
+        "Rules: only fill what the request states or clearly implies (\"screen-free\" does not imply a category). "
+        "Board, card and party games are \"games\". Phones, TVs, clothes and other products are not in the catalog: "
+        "set every field to null. Never invent products."
+    )
+
+    def parse_request(self, message: str, categories: list) -> Optional[dict]:
+        """Fallback understanding for requests the keyword rules can't read. Returns the model's raw JSON object
+        (untrusted: the caller validates every field) or None when the LLM is off, slow or returns junk."""
+        if not self.enabled or not message.strip():
+            return None
+        body = {
+            "model": self.model, "temperature": 0, "max_tokens": 300, "response_format": {"type": "json_object"},
+            "messages": [{"role": "system", "content": self.PARSE_PROMPT % json.dumps(categories)},
+                         {"role": "user", "content": message[:500]}],
+        }
+        if "gpt-oss" in self.model:
+            body["reasoning_effort"] = "low"
+        req = urllib.request.Request(self.URL, data=json.dumps(body).encode("utf-8"), method="POST", headers={
+            "Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json", "User-Agent": "recoza-backend/1.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=8) as res:  # short: this runs before any answer is shown
+                content = json.loads(res.read().decode("utf-8"))["choices"][0]["message"]["content"]
+            data = json.loads(content.strip().removeprefix("```json").removesuffix("```").strip())
+            return data if isinstance(data, dict) else None
+        except Exception:  # network, HTTP, timeout or malformed JSON: the keyword result stands
+            return None
 
     def _prepare(self, user_id: str, session_id: str, message: str, response: dict, kb_hits: list):
         key = (user_id or "guest", session_id or "default")

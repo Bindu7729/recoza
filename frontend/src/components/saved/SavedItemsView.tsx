@@ -1,460 +1,176 @@
-import React, { useState, useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
+import { Bookmark, Layers, Search, Star, ThumbsDown, ThumbsUp, X } from 'lucide-react'
+import { motion } from 'motion/react'
+import type { FeedbackRecord, Item, UserProfile } from '../../types'
+import { fetchSavedItems, fetchUserFeedback, toggleSavedItem } from '../../api'
+import { PageHeader } from '../../app/PageHeader'
 import { ProductImage } from '../../landing/kit'
-import {
-  ArrowLeft,
-  Bookmark,
-  MessageSquare,
-  Trash2,
-  ExternalLink,
-  Star,
-  ChevronRight,
-  ShieldCheck,
-  RefreshCw,
-  Sparkles,
-  Search,
-  ThumbsUp,
-  ThumbsDown,
-  Layers,
-  History,
-  Clock,
-  Tag
-} from 'lucide-react'
-import { UserProfile, Item, ChatSessionSummary, FeedbackRecord } from '../../types'
-import {
-  fetchSavedItems,
-  toggleSavedItem,
-  fetchChatSessions,
-  deleteChatSession,
-  fetchUserFeedback
-} from '../../api'
+import { ProductPlaceholder } from '../ProductPlaceholder'
+import { buttonClass } from '../../landing/motion'
+import { primaryShopLink } from '../WhereToBuy'
+import { EmptyState } from '../EmptyState'
+
+export type SavedTab = 'saved' | 'feedback'
 
 interface SavedItemsViewProps {
   user: UserProfile
-  tab: 'saved' | 'history' | 'feedback'
-  onTabChange: (tab: 'saved' | 'history' | 'feedback') => void
-  onResumeChat: (sessionId: string) => void
+  tab: SavedTab
+  onTabChange: (tab: SavedTab) => void
   onStartChat: () => void
   onOpenItemDetail: (item: Item) => void
+  /** Saved count changed: refresh the sidebar badge. */
+  onSavedChanged?: () => void
 }
 
-export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
-  user,
-  tab,
-  onTabChange,
-  onResumeChat,
-  onStartChat,
-  onOpenItemDetail
-}) => {
-  // The URL decides the tab (/app/saved, /app/history, /app/feedback).
-  const activeTab = tab
-  const setActiveTab = onTabChange
-  const [savedItems, setSavedItems] = useState<Item[]>([])
-  const [chatSessions, setChatSessions] = useState<ChatSessionSummary[]>([])
-  const [feedbackHistory, setFeedbackHistory] = useState<FeedbackRecord[]>([])
-  const [feedbackStats, setFeedbackStats] = useState({ total: 0, liked: 0, disliked: 0, saved: 0 })
-  const [loading, setLoading] = useState(false)
-  const [searchQuery, setSearchQuery] = useState('')
+const REASONS: Record<string, string> = {
+  outside_budget: 'Over budget', wrong_category: 'Not what I wanted', poor_recommendation: 'Poor match',
+  already_own: 'Already own it', conversational_removal: 'Removed in chat', other: 'Other',
+}
+const when = (ts: number) => new Date(ts > 1e12 ? ts : ts * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+const priceOf = (it: Item) => (it.price != null ? it.price_formatted || `$${it.price.toFixed(2)}` : null)
+
+/** /app/saved and /app/feedback: products you kept, and what you told Recoza about products. Past chats live in History. */
+export function SavedItemsView({ user, tab, onTabChange, onStartChat, onOpenItemDetail, onSavedChanged }: SavedItemsViewProps) {
+  const [saved, setSaved] = useState<Item[] | null>(null)
+  const [feedback, setFeedback] = useState<FeedbackRecord[] | null>(null)
+  const [query, setQuery] = useState('')
 
   useEffect(() => {
-    loadData()
+    fetchSavedItems(user.user_id).then(r => setSaved(r.items || [])).catch(() => setSaved([]))
+    fetchUserFeedback(user.user_id).then(r => setFeedback(r.feedback_history || [])).catch(() => setFeedback([]))
   }, [user.user_id])
 
-  const loadData = async () => {
-    setLoading(true)
-    try {
-      const [savedRes, sessionsRes, feedbackRes] = await Promise.all([
-        fetchSavedItems(user.user_id),
-        fetchChatSessions(user.user_id),
-        fetchUserFeedback(user.user_id).catch(() => ({ total_feedback: 0, feedback_history: [], liked_count: 0, disliked_count: 0, saved_count: 0 }))
-      ])
-      setSavedItems(savedRes.items || [])
-      setChatSessions(sessionsRes || [])
-      setFeedbackHistory(feedbackRes.feedback_history || [])
-      setFeedbackStats({
-        total: feedbackRes.total_feedback || 0,
-        liked: feedbackRes.liked_count || 0,
-        disliked: feedbackRes.disliked_count || 0,
-        saved: feedbackRes.saved_count || 0
-      })
-    } catch (err) {
-      console.error('Failed to load saved items & history:', err)
-    } finally {
-      setLoading(false)
-    }
+  const unsave = async (item: Item) => {
+    setSaved(list => list && list.filter(i => i.item_id !== item.item_id))
+    await toggleSavedItem(user.user_id, item.item_id).catch(() => {})
+    onSavedChanged?.()
   }
 
-  const handleRemoveSaved = async (e: React.MouseEvent, item: Item) => {
-    e.stopPropagation()
-    try {
-      await toggleSavedItem(user.user_id, item.item_id)
-      setSavedItems(prev => prev.filter(i => i.item_id !== item.item_id))
-    } catch (err) {
-      console.error('Failed to remove saved item:', err)
-    }
-  }
+  const q = query.trim().toLowerCase()
+  const visible = (saved || []).filter(i => !q || `${i.title} ${i.category} ${i.store || ''}`.toLowerCase().includes(q))
+  // Only reactions belong here; saving already has its own tab.
+  const reactions = (feedback || []).filter(f => f.type === 'like' || f.type === 'dislike' || f.type === 'irrelevant')
+  const liked = reactions.filter(f => f.type === 'like').length
 
-  const handleDeleteSession = async (e: React.MouseEvent, sessionId: string) => {
-    e.stopPropagation()
-    try {
-      await deleteChatSession(user.user_id, sessionId)
-      setChatSessions(prev => prev.filter(s => s.session_id !== sessionId))
-    } catch (err) {
-      console.error('Failed to delete chat session:', err)
-    }
-  }
-
-  const filteredItems = savedItems.filter(item =>
-    item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    item.category.toLowerCase().includes(searchQuery.toLowerCase())
-  )
+  const tabs: { id: SavedTab; label: string; count: number | null }[] = [
+    { id: 'saved', label: 'Saved', count: saved ? saved.length : null },
+    { id: 'feedback', label: 'Your feedback', count: feedback ? reactions.length : null },
+  ]
 
   return (
-    <div className="text-ink font-sans relative px-5 sm:px-8 py-8">
-      
+    <div className="mx-auto max-w-6xl px-4 pb-12 pt-6 md:px-8 md:pt-10">
+      <PageHeader eyebrow="Your picks" title={tab === 'saved' ? 'Saved' : 'Your feedback'}>
+        {tab === 'saved'
+          ? 'Products you bookmarked in chat or on a product page.'
+          : 'Products you liked or passed on. Recoza uses this to tune what it shows you.'}
+      </PageHeader>
 
-      <div className="relative z-10 max-w-5xl mx-auto space-y-6">
-        
-        {/* Navigation & Tab Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-line">
-
-          {/* Tab Switcher */}
-          <div className="flex p-1 rounded-2xl bg-surface border border-line w-fit">
-            <button
-              onClick={() => setActiveTab('saved')}
-              className={`px-4 py-1.5 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
-                activeTab === 'saved'
-                  ? 'bg-brand-soft text-brand border border-brand/30 shadow-sm'
-                  : 'text-muted hover:text-ink'
-              }`}
-            >
-              <Bookmark className="w-3.5 h-3.5" />
-              <span>Saved ({savedItems.length})</span>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div role="tablist" aria-label="Saved sections" className="inline-flex rounded-xl border-2 border-ink bg-app p-1">
+          {tabs.map(t => (
+            <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => onTabChange(t.id)}
+              className={`label-cond flex items-center gap-2 rounded-lg px-4 py-1.5 text-[16px] transition-colors cursor-pointer ${
+                tab === t.id ? 'bg-ink text-paper' : 'text-muted hover:text-ink'}`}>
+              {t.label}
+              {t.count !== null && <span className={`font-mono text-[11px] ${tab === t.id ? 'text-paper/70' : 'text-faint'}`}>{t.count}</span>}
             </button>
-            <button
-              onClick={() => setActiveTab('history')}
-              className={`px-4 py-1.5 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
-                activeTab === 'history'
-                  ? 'bg-brand-soft text-brand border border-brand/30 shadow-sm'
-                  : 'text-muted hover:text-ink'
-              }`}
-            >
-              <MessageSquare className="w-3.5 h-3.5" />
-              <span>Past chats ({chatSessions.length})</span>
-            </button>
-            <button
-              onClick={() => setActiveTab('feedback')}
-              className={`px-4 py-1.5 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 ${
-                activeTab === 'feedback'
-                  ? 'bg-brand-soft text-brand border border-brand/30 shadow-sm'
-                  : 'text-muted hover:text-ink'
-              }`}
-            >
-              <ThumbsUp className="w-3.5 h-3.5" />
-              <span>Your feedback ({feedbackHistory.length})</span>
-            </button>
-          </div>
+          ))}
         </div>
-
-        {/* Header Title */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="display text-[40px] md:text-[56px]">
-              {activeTab === 'saved'
-                ? 'Saved'
-                : activeTab === 'history'
-                ? 'Past chats'
-                : 'Your feedback'}
-            </h1>
-            <p className="text-xs sm:text-sm text-muted mt-1">
-              {activeTab === 'saved'
-                ? 'Products you bookmarked in chat or on a product page.'
-                : activeTab === 'history'
-                ? 'Pick up a past conversation where you left off.'
-                : 'Products you liked or passed on. Recoza uses this to tune what it shows you.'}
-            </p>
-          </div>
-
-          {activeTab === 'saved' && savedItems.length > 0 && (
-            <div className="relative w-full sm:w-64">
-              <Search className="w-3.5 h-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Filter saved items..."
-                className="w-full bg-surface border border-line rounded-xl pl-8 pr-3 py-1.5 text-xs text-ink placeholder-faint focus:outline-none focus:border-brand/30"
-              />
-            </div>
-          )}
-        </div>
-
-        {/* ── TAB 1: SAVED ITEMS GRID ── */}
-        {activeTab === 'saved' && (
-          <div>
-            {loading ? (
-              <div className="py-20 text-center">
-                <RefreshCw className="w-6 h-6 text-brand animate-spin mx-auto mb-2" />
-                <p className="text-xs text-muted">Loading saved items...</p>
-              </div>
-            ) : filteredItems.length === 0 ? (
-              <div className="aurora-card rounded-3xl p-12 text-center border border-line max-w-lg mx-auto">
-                <Bookmark className="w-10 h-10 text-brand/50 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-ink mb-1">Nothing saved yet</h3>
-                <p className="text-xs text-muted leading-relaxed mb-6">
-                  Tap the bookmark on any product in chat to keep it here.
-                </p>
-                <button
-                  onClick={onStartChat}
-                  className="aurora-btn-glow px-5 py-2.5 rounded-full text-xs font-bold text-ink transition-all hover:scale-105 cursor-pointer"
-                >
-                  Start a chat
-                </button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {filteredItems.map(item => {
-                  const displayPrice = item.price_formatted || (item.price !== null && item.price !== undefined ? `$${item.price.toFixed(2)}` : 'Price unavailable')
-                  return (
-                    <div
-                      key={item.item_id}
-                      onClick={() => onOpenItemDetail(item)}
-                      className="p-5 rounded-3xl aurora-card border border-line hover:border-brand/30 transition-all cursor-pointer flex flex-col justify-between group shadow-lg"
-                    >
-                      <div>
-                        {/* Image Container */}
-                        <div className="relative w-full h-36 mb-3 rounded-2xl overflow-hidden bg-surface border border-line/70 flex items-center justify-center p-2">
-                          <ProductImage
-                            src={item.image_url} alt={item.title}
-                            className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-105"
-                            fallback={
-                              <span className="flex flex-col items-center justify-center gap-1 text-center text-faint">
-                                <Layers className="w-6 h-6" aria-hidden />
-                                <span className="text-[12px]">No photo</span>
-                              </span>
-                            }
-                          />
-                        </div>
-
-                        {/* Top Category Badge & Remove Button */}
-                        <div className="flex items-center justify-between gap-2 mb-2">
-                          <span className="text-[11px] font-bold text-brand bg-brand-soft/70 border border-brand/30 px-2.5 py-0.5 rounded-full truncate max-w-[75%]">
-                            {item.category}
-                          </span>
-                          
-                          <button
-                            type="button"
-                            onClick={e => handleRemoveSaved(e, item)}
-                            className="p-1.5 rounded-lg text-muted hover:text-danger hover:bg-danger/5 transition-colors cursor-pointer"
-                            title="Remove from saved"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-
-                        {/* Title */}
-                        <h4 className="text-xs sm:text-sm font-bold text-ink group-hover:text-brand-strong transition-colors line-clamp-2 leading-snug mb-2">
-                          {item.title}
-                        </h4>
-
-                        {/* Store & Rating */}
-                        <div className="flex items-center justify-between text-xs text-muted mb-3">
-                          <span className="truncate max-w-[60%]">{item.store || ''}</span>
-                          {item.average_rating ? (
-                            <div className="flex items-center gap-1 text-warning shrink-0">
-                              <Star className="w-3.5 h-3.5 fill-current" />
-                              <span className="font-bold text-ink">{item.average_rating}</span>
-                            </div>
-                          ) : <span className="shrink-0 text-faint">No ratings</span>}
-                        </div>
-
-                        {/* Price */}
-                        <div className={`text-base font-bold font-mono mb-4 ${displayPrice === 'Price unavailable' ? 'text-muted text-xs italic' : 'text-brand'}`}>
-                          {displayPrice}
-                        </div>
-                      </div>
-
-                      {/* Footer Info */}
-                      <div className="pt-3 border-t border-line/70 flex items-center justify-between text-[11px] text-brand font-semibold">
-                        <span>View Graph Details</span>
-                        <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-                      </div>
-
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </div>
+        {tab === 'saved' && (saved?.length ?? 0) > 0 && (
+          <label className="relative w-full sm:w-72">
+            <span className="sr-only">Search saved products</span>
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" aria-hidden />
+            <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search saved"
+              className="w-full rounded-xl border-[1.5px] border-line bg-surface py-2 pl-9 pr-3 text-[14px] outline-none transition-colors placeholder:text-faint hover:border-ink/40 focus:border-ink" />
+          </label>
         )}
-
-        {/* ── TAB 2: PAST CHAT SESSIONS ── */}
-        {activeTab === 'history' && (
-          <div>
-            {chatSessions.length === 0 ? (
-              <div className="aurora-card rounded-3xl p-12 text-center border border-line max-w-lg mx-auto">
-                <MessageSquare className="w-10 h-10 text-brand/50 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-ink mb-1">No chats yet</h3>
-                <p className="text-xs text-muted leading-relaxed mb-6">
-                  Your chat conversations are automatically saved so you can revisit recommendations anytime.
-                </p>
-                <button
-                  onClick={onStartChat}
-                  className="aurora-btn-glow px-5 py-2.5 rounded-full text-xs font-bold text-ink transition-all hover:scale-105 cursor-pointer"
-                >
-                  Start a New Chat
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {chatSessions.map(sess => (
-                  <div
-                    key={sess.session_id}
-                    onClick={() => onResumeChat(sess.session_id)}
-                    className="p-5 rounded-2xl aurora-card border border-line hover:border-brand/30 transition-all cursor-pointer flex items-center justify-between group"
-                  >
-                    <div className="flex items-center gap-4 overflow-hidden">
-                      <div className="w-10 h-10 rounded-xl bg-brand-soft/70 border border-brand/30 flex items-center justify-center text-brand shrink-0">
-                        <MessageSquare className="w-5 h-5" />
-                      </div>
-                      <div className="truncate">
-                        <h4 className="text-sm font-bold text-ink group-hover:text-brand-strong transition-colors truncate">
-                          {sess.title}
-                        </h4>
-                        <div className="flex items-center gap-3 text-[11px] text-muted mt-1">
-                          <span>{sess.message_count} messages</span>
-                          <span>•</span>
-                          <span>{new Date(sess.updated_at).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={e => handleDeleteSession(e, sess.session_id)}
-                        className="p-2 rounded-xl text-faint hover:text-danger hover:bg-danger/5 transition-colors cursor-pointer"
-                        title="Delete session"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-
-                      <div className="aurora-btn-glow px-4 py-2 rounded-xl text-xs font-bold text-ink hidden sm:flex items-center gap-1.5 transition-transform group-hover:scale-105">
-                        <span>Resume</span>
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      </div>
-                    </div>
-
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ── TAB 3: FEEDBACK LOG & PREFERENCE MEMORY ── */}
-        {activeTab === 'feedback' && (
-          <div className="space-y-6">
-            {/* Stat Counters */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="p-4 rounded-2xl bg-surface border border-line/70">
-                <span className="text-[11px] text-muted uppercase tracking-wider block mb-1">Reactions</span>
-                <span className="text-xl font-bold font-mono text-ink">{feedbackStats.total}</span>
-              </div>
-              <div className="p-4 rounded-2xl bg-brand-soft/70 border border-brand/30">
-                <span className="text-[11px] text-brand uppercase tracking-wider block mb-1">Liked</span>
-                <span className="text-xl font-bold font-mono text-brand">{feedbackStats.liked}</span>
-              </div>
-              <div className="p-4 rounded-2xl bg-danger/5 border border-danger/30">
-                <span className="text-[11px] text-danger uppercase tracking-wider block mb-1">Passed on</span>
-                <span className="text-xl font-bold font-mono text-danger">{feedbackStats.disliked}</span>
-              </div>
-              <div className="p-4 rounded-2xl bg-brand-soft/70 border border-brand/30">
-                <span className="text-[11px] text-brand uppercase tracking-wider block mb-1">Saved</span>
-                <span className="text-xl font-bold font-mono text-brand">{savedItems.length}</span>
-              </div>
-            </div>
-
-            {/* Feedback List */}
-            {feedbackHistory.length === 0 ? (
-              <div className="aurora-card rounded-3xl p-12 text-center border border-line max-w-lg mx-auto">
-                <ThumbsUp className="w-10 h-10 text-brand/50 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-ink mb-1">No Feedback Recorded Yet</h3>
-                <p className="text-xs text-muted leading-relaxed mb-6">
-                  Like or dislike recommendations in chat to train your dynamic preference memory and inspect your logged feedback here.
-                </p>
-                <button
-                  onClick={onStartChat}
-                  className="aurora-btn-glow px-5 py-2.5 rounded-full text-xs font-bold text-ink transition-all hover:scale-105 cursor-pointer"
-                >
-                  Start Exploring & Providing Feedback
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {feedbackHistory.map((fb, idx) => {
-                  const isLike = fb.type === 'like' || fb.type === 'save'
-                  return (
-                    <div
-                      key={idx}
-                      className="p-4 sm:p-5 rounded-2xl aurora-card border border-line hover:border-brand/30 transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
-                    >
-                      <div className="flex items-center gap-3.5 overflow-hidden">
-                        {/* Type Icon */}
-                        <div
-                          className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                            isLike
-                              ? 'bg-brand-soft text-brand border border-brand/30'
-                              : 'bg-danger/10 text-danger border border-danger/30'
-                          }`}
-                        >
-                          {isLike ? <ThumbsUp className="w-5 h-5" /> : <ThumbsDown className="w-5 h-5" />}
-                        </div>
-
-                        <div className="overflow-hidden">
-                          <div className="flex items-center gap-2 mb-1 flex-wrap">
-                            <span
-                              className={`text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                                isLike
-                                  ? 'bg-brand-soft text-brand border border-brand/30'
-                                  : 'bg-danger/10 text-danger border border-danger/30'
-                              }`}
-                            >
-                              {fb.type.toUpperCase()}
-                            </span>
-                            {fb.reason && (
-                              <span className="text-[11px] font-medium text-warning bg-gold/10 border border-gold/50 px-2 py-0.5 rounded-full">
-                                Reason: {fb.reason.replace(/_/g, ' ')}
-                              </span>
-                            )}
-                          </div>
-
-                          <h4 className="text-xs sm:text-sm font-bold text-ink truncate max-w-lg">
-                            {fb.title || `Item ${fb.item_id}`}
-                          </h4>
-
-                          {fb.note && (
-                            <p className="text-[11px] text-muted italic mt-0.5">
-                              "{fb.note}"
-                            </p>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-3 text-[11px] text-muted shrink-0 self-end sm:self-center font-mono">
-                        <Clock className="w-3.5 h-3.5 text-faint" />
-                        <span>{new Date(fb.timestamp * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
       </div>
 
+      {tab === 'saved' ? (
+        saved === null ? <Skeleton /> : saved.length === 0 ? (
+          <EmptyState icon={Bookmark} title="Nothing saved yet" action="Start a chat" onAction={onStartChat}>Tap the bookmark on any product in chat to keep it here.</EmptyState>
+        ) : visible.length === 0 ? (
+          <p className="py-12 text-center text-sm text-faint">No saved products match “{query}”.</p>
+        ) : (
+          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {visible.map((item, i) => {
+              const shop = primaryShopLink(item.title, item.item_id)
+              return (
+                <motion.li key={item.item_id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.04, duration: 0.25 }}
+                  className="brut brut-hover group relative flex flex-col overflow-hidden rounded-2xl bg-surface transition-[transform,box-shadow]">
+                  <div className="relative flex h-44 shrink-0 items-center justify-center overflow-hidden border-b-[2.4px] border-ink bg-card-2">
+                    <ProductImage src={item.image_url} alt="" className="h-full w-full object-contain p-3 transition-transform duration-300 group-hover:scale-105"
+                      fallback={<ProductPlaceholder item={item} />} />
+                    <button type="button" onClick={() => unsave(item)} aria-label={`Remove ${item.title} from saved`} title="Remove from saved"
+                      className="absolute right-2.5 top-2.5 z-10 grid size-8 place-items-center rounded-lg border-[1.5px] border-ink bg-surface text-ink transition-colors hover:bg-danger hover:text-paper cursor-pointer">
+                      <X className="size-4" />
+                    </button>
+                  </div>
+                  <div className="flex flex-1 flex-col p-4">
+                    <span className="eyebrow truncate">{item.category}</span>
+                    <h3 className="mt-1.5 line-clamp-2 text-[15px] font-semibold leading-snug">
+                      {/* Stretched link: the whole card opens the product */}
+                      <button type="button" onClick={() => onOpenItemDetail(item)} className="text-left after:absolute after:inset-0 hover:text-accent-ink cursor-pointer">{item.title}</button>
+                    </h3>
+                    <div className="mt-auto flex items-end justify-between gap-2 pt-4">
+                      <div>
+                        {priceOf(item) ? <p className="display text-[24px] leading-none text-accent-ink">{priceOf(item)}</p> : <p className="text-[13px] italic text-faint">No price listed</p>}
+                        {item.rating_number ? (
+                          <p className="mt-1.5 flex items-center gap-1 text-[12px] text-muted">
+                            <Star className="size-3.5 fill-gold text-gold" aria-hidden />{item.average_rating} · {item.rating_number.toLocaleString()} ratings
+                          </p>
+                        ) : null}
+                      </div>
+                      <a href={shop.url} target="_blank" rel="noopener noreferrer nofollow" className="relative z-10 shrink-0 text-[12.5px] font-medium text-accent-ink underline underline-offset-2 hover:text-ink">
+                        {shop.exact ? 'Buy on Amazon' : `Search ${shop.label}`}
+                      </a>
+                    </div>
+                  </div>
+                </motion.li>
+              )
+            })}
+          </ul>
+        )
+      ) : feedback === null ? <Skeleton /> : reactions.length === 0 ? (
+        <EmptyState icon={ThumbsUp} title="No feedback yet" children="Use the thumbs on any product to tell Recoza what you like. It shows you more of what you like and less of what you don't."
+          action="Start a chat" onAction={onStartChat} />
+      ) : (
+        <>
+          <p className="mb-4 text-[14px] text-muted">
+            {liked} liked · {reactions.length - liked} passed on. <Link to="/app/insights" className="text-accent-ink underline underline-offset-2 hover:text-ink">See how it shapes your results</Link>
+          </p>
+          <ul className="divide-y divide-line overflow-hidden rounded-2xl border-[1.5px] border-line bg-surface">
+            {reactions.map((fb, i) => {
+              const good = fb.type === 'like'
+              return (
+                <li key={`${fb.item_id}-${i}`}>
+                  <Link to={`/app/items/${encodeURIComponent(fb.item_id)}`} className="flex items-center gap-4 px-4 py-3 transition-colors hover:bg-app">
+                    <span className={`grid size-9 shrink-0 place-items-center rounded-full border-[1.5px] border-ink ${good ? 'bg-ink text-paper' : 'bg-surface text-danger'}`}>
+                      {good ? <ThumbsUp className="size-4" aria-label="Liked" /> : <ThumbsDown className="size-4" aria-label="Passed on" />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[14px] font-semibold">{fb.title || 'Product'}</span>
+                      <span className="block truncate text-[12.5px] text-muted">
+                        {good ? 'Liked' : 'Passed on'}
+                        {fb.reason && REASONS[fb.reason] ? ` · ${REASONS[fb.reason]}` : ''}
+                        {fb.note ? ` · “${fb.note}”` : ''}
+                      </span>
+                    </span>
+                    <span className="shrink-0 font-mono text-[12px] text-faint">{when(fb.timestamp)}</span>
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        </>
+      )}
     </div>
   )
 }
+
+function Skeleton() {
+  return <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true">{[0, 1, 2].map(i => <div key={i} className="h-72 rounded-2xl bg-surface-muted animate-pulse" />)}</div>
+}
+
 export default SavedItemsView

@@ -1,0 +1,79 @@
+{
+  "PopRec": {
+    "HR@5": 0.0624,
+    "HR@10": 0.1049,
+    "NDCG@5": 0.0397,
+    "NDCG@10": 0.0533,
+    "Comm_ILD@10": 0.732,
+    "Latency_ms": 0.0029,
+    "HR@10_95CI": [
+      0.085,
+      0.1288
+    ],
+    "HR@10_hits": 79
+  },
+  "ItemCF": {
+    "HR@5": 0.0664,
+    "HR@10": 0.1275,
+    "NDCG@5": 0.0458,
+    "NDCG@10": 0.0652,
+    "Comm_ILD@10": 0.3148,
+    "Latency_ms": 1.0519,
+    "HR@10_95CI": [
+      0.1055,
+      0.1532
+    ],
+    "HR@10_hits": 96
+  },
+  "CG-MAR (Base)": {
+    "HR@5": 0.077,
+    "HR@10": 0.1288,
+    "NDCG@5": 0.0528,
+    "NDCG@10": 0.0693,
+    "Comm_ILD@10": 0.0873,
+    "Latency_ms": 8.5854,
+    "HR@10_95CI": [
+      0.1068,
+      0.1546
+    ],
+    "HR@10_hits": 97
+  },
+  "GraphRAG-MAR (Proposed)": {
+    "HR@5": 0.0651,
+    "HR@10": 0.1155,
+    "NDCG@5": 0.0465,
+    "NDCG@10": 0.062,
+    "Comm_ILD@10": 0.2322,
+    "Latency_ms": 8.8628,
+    "HR@10_95CI": [
+      0.0946,
+      0.1403
+    ],
+    "HR@10_hits": 87
+  },
+  "GraphRAG-MAR w/o decay": {
+    "HR@5": 0.0637,
+    "HR@10": 0.1155,
+    "NDCG@5": 0.0436,
+    "NDCG@10": 0.0601,
+    "Comm_ILD@10": 0.2523,
+    "Latency_ms": 8.5712,
+    "HR@10_95CI": [
+      0.0946,
+      0.1403
+    ],
+    "HR@10_hits": 87
+  },
+  "_protocol": {
+    "split": "chronological leave-one-out, users with >= 3 interactions",
+    "train_interactions": 8761,
+    "test_users": 753,
+    "sampled": false,
+    "seed": 42,
+    "ranking": "test item among 99 sampled negatives",
+    "mmr_lambda": 0.65,
+    "memory_decay": 0.85,
+    "communities": "data/graph_communities_train.json",
+    "generated_at": "2026-12-11 01:08:21"
+  }
+}
