@@ -8,17 +8,19 @@ import {
 import { SettingsLayout } from './app/settings/SettingsLayout'
 import { InsightsPage } from './app/InsightsPage'
 import { HistoryPage } from './app/HistoryPage'
+import { ForgotPasswordPage, ResetPasswordPage } from './components/auth/RecoverPages'
 import { DangerSection, ProfileSection, SecuritySection } from './app/settings/AccountSections'
 import {
   AppearanceSection, AssistantSection, PersonalizationSection, PrivacySection, ResearchSection,
 } from './app/settings/PreferenceSections'
 
 function LandingRoute() {
-  const { user } = useAuth()
+  const { user, signOut } = useAuth()
   const navigate = useNavigate()
   return (
     <Landing
-      signedIn={!!user}
+      userName={user ? user.name || user.email : null}
+      onSignOut={signOut}
       onSignIn={() => navigate(user ? '/app/chat' : '/login')}
       onGetStarted={() => navigate(user ? '/app/chat' : '/signup')}
       onOpenAppWithPrompt={prompt =>
@@ -37,6 +39,9 @@ export function App() {
           <Route path="/" element={<LandingRoute />} />
           <Route path="/login" element={<GuestOnly><AuthRoute mode="login" /></GuestOnly>} />
           <Route path="/signup" element={<GuestOnly><AuthRoute mode="register" /></GuestOnly>} />
+          <Route path="/forgot-password" element={<GuestOnly><ForgotPasswordPage /></GuestOnly>} />
+          {/* not GuestOnly: the reset link must work even in a browser that is still signed in */}
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/onboarding" element={<RequireAuth allowFirstTime><OnboardingPage /></RequireAuth>} />
 
           <Route path="/app" element={<RequireAuth><AppShell /></RequireAuth>}>

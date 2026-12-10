@@ -22,22 +22,30 @@ export function Logo() {
   )
 }
 
-/** Landing wordmark: outlined rust mark + Anton name. */
-function LandingLogo() {
+/** Paper & Ink wordmark: outlined rust mark + Anton name (landing nav, auth pages). */
+export function PaperMark() {
   return (
-    <a href="#top" className="flex items-center gap-2.5" aria-label="Recoza, back to top">
+    <span className="flex items-center gap-2.5">
       <svg viewBox="0 0 24 24" className="size-8 rounded-lg border-2 border-line shadow-[2px_3px_0_var(--hard)]" aria-hidden>
         <rect width="24" height="24" className="fill-accent" />
         <g className="stroke-paper" strokeWidth="1.6" fill="none"><path d="M7 16 12 8l5 8" /><path d="M7 16h10" /></g>
         <g className="fill-paper"><circle cx="12" cy="8" r="2" /><circle cx="7" cy="16" r="2" /><circle cx="17" cy="16" r="2" /></g>
       </svg>
       <span className="display text-[26px] leading-none">Recoza</span>
-    </a>
+    </span>
   )
 }
 
+function LandingLogo() {
+  return <a href="#top" aria-label="Recoza, back to top"><PaperMark /></a>
+}
+
 /** Landing navigation (StudyHub): sticky paper bar on an ink rule, a sticker tag, anchors, sign in, one action. */
-export function Nav({ signedIn, onSignIn, onGetStarted }: { signedIn: boolean; onSignIn: () => void; onGetStarted: () => void }) {
+export function Nav({ userName, onSignIn, onGetStarted, onSignOut }: {
+  /** Name of the signed-in user, or null for a visitor. */
+  userName: string | null; onSignIn: () => void; onGetStarted: () => void; onSignOut: () => void
+}) {
+  const signedIn = userName !== null
   const [open, setOpen] = useState(false)
   return (
     <header className="sticky top-0 z-40 border-b-[2.4px] border-line bg-paper/95 backdrop-blur">
@@ -49,9 +57,17 @@ export function Nav({ signedIn, onSignIn, onGetStarted }: { signedIn: boolean; o
             <li key={href}><a href={href} className="hover:text-accent-ink">{label}</a></li>
           ))}
         </ul>
-        <button onClick={onSignIn} className="label-cond ml-auto hidden cursor-pointer whitespace-nowrap text-[16px] hover:text-accent-ink sm:inline md:ml-3">
-          {signedIn ? 'Open the app' : 'Sign in'}
-        </button>
+        {userName !== null ? (
+          // Signed in from an earlier visit (the session cookie lasts 7 days): say who, and offer a way out.
+          <span className="ml-auto hidden items-center gap-3 whitespace-nowrap sm:flex md:ml-3">
+            <span className="max-w-[16ch] truncate text-[14px] text-body" title={userName}>Hi, {userName.split(' ')[0]}</span>
+            <button onClick={onSignOut} className="label-cond cursor-pointer text-[16px] hover:text-accent-ink">Sign out</button>
+          </span>
+        ) : (
+          <button onClick={onSignIn} className="label-cond ml-auto hidden cursor-pointer whitespace-nowrap text-[16px] hover:text-accent-ink sm:inline md:ml-3">
+            Sign in
+          </button>
+        )}
         <button onClick={onGetStarted} className={`${buttonClass('primary', 'sm')} max-sm:ml-auto`}>
           {signedIn ? 'Go to app' : 'Start free'}
         </button>
@@ -68,7 +84,9 @@ export function Nav({ signedIn, onSignIn, onGetStarted }: { signedIn: boolean; o
           {LINKS.map(([label, href]) => (
             <li key={href}><a href={href} onClick={() => setOpen(false)} className="block py-2">{label}</a></li>
           ))}
-          <li><button onClick={onSignIn} className="cursor-pointer py-2">{signedIn ? 'Open the app' : 'Sign in'}</button></li>
+          {userName !== null
+            ? <li><button onClick={onSignOut} className="cursor-pointer py-2">Sign out ({userName.split(' ')[0]})</button></li>
+            : <li><button onClick={onSignIn} className="cursor-pointer py-2">Sign in</button></li>}
         </ul>
       )}
     </header>

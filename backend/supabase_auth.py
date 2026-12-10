@@ -1,9 +1,10 @@
 """
 Minimal Supabase Auth client over REST (stdlib only).
-Sign-up and password sign-in; returns the Supabase user and access token.
+Sign-up, password sign-in, password change and email password recovery.
 """
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 
 try:
@@ -74,6 +75,17 @@ def change_password(email: str, current_password: str, new_password: str) -> Non
     """Re-authenticates with the current password, then updates it (Supabase PUT /user)."""
     token = sign_in(email, current_password)["access_token"]
     _post("user", {"password": new_password}, method="PUT", bearer=token)
+
+
+def send_recovery_email(email: str, redirect_to: str) -> None:
+    """Asks Supabase to email a password-reset link that opens `redirect_to` (it must be in the project's
+    allowed redirect URLs). Supabase answers the same whether or not the account exists."""
+    _post(f"recover?redirect_to={urllib.parse.quote(redirect_to, safe='')}", {"email": email})
+
+
+def set_password_with_recovery_token(access_token: str, new_password: str) -> dict:
+    """Sets a new password with the access token from the reset link; returns the Supabase user."""
+    return _post("user", {"password": new_password}, method="PUT", bearer=access_token)
 
 
 def admin_delete_user(supabase_user_id: str) -> bool:

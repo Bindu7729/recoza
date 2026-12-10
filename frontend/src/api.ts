@@ -358,6 +358,20 @@ async function jsonOrThrow<T>(res: Response, fallback: string): Promise<T> {
   return data
 }
 
+/** Emails a reset link to /reset-password. The answer is the same whether or not the account exists. */
+export async function requestPasswordReset(email: string): Promise<{ message: string }> {
+  return jsonOrThrow(await fetch(`${BASE_URL}/auth/forgot-password`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email })
+  }), 'Could not send the reset link')
+}
+
+/** Sets a new password with the access token from the reset link; ends every session of that account. */
+export async function resetPassword(access_token: string, password: string): Promise<{ message: string }> {
+  return jsonOrThrow(await fetch(`${BASE_URL}/auth/reset-password`, {
+    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ access_token, password })
+  }), 'Could not update the password')
+}
+
 export async function fetchAccount(): Promise<{ user: UserProfile; account: AccountInfo }> {
   return jsonOrThrow(await apiFetch(`${BASE_URL}/auth/me`), 'Failed to load account')
 }

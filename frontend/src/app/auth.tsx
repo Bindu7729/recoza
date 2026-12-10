@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import { Navigate, useLocation } from 'react-router'
+import { Navigate, useLocation, useNavigate } from 'react-router'
+import { SignedInCard } from '../components/auth/AuthPage'
 import { fetchCurrentUser, logoutSession } from '../api'
 import type { UserProfile } from '../types'
 
@@ -70,12 +71,17 @@ export function RequireAuth({ children, allowFirstTime = false }: { children: Re
   return <>{children}</>
 }
 
-/** Login and signup pages bounce signed-in users into the app. */
+/** Sign-in, sign-up and forgot-password pages. A signed-in visitor sees who they are signed in as, with
+ *  Continue and Sign out, instead of being sent into the app without a word. */
 export function GuestOnly({ children }: { children: ReactNode }) {
-  const { user, loading } = useAuth()
+  const { user, loading, signOut } = useAuth()
+  const navigate = useNavigate()
   const state = useLocation().state as { from?: string; prompt?: string } | null
   if (loading) return <FullPageLoader />
-  // Send them where they were heading before being asked to sign in (and keep any handed-over prompt).
-  if (user) return <Navigate to={state?.from || '/app/chat'} replace state={state?.prompt ? { prompt: state.prompt } : null} />
+  if (user) {
+    // Sent here mid-flow (e.g. by RequireAuth, or just after signing in): carry on where they were heading.
+    if (state?.from) return <Navigate to={state.from} replace state={state.prompt ? { prompt: state.prompt } : null} />
+    return <SignedInCard user={user} onContinue={() => navigate(user.is_first_time ? '/onboarding' : '/app/chat')} onSignOut={signOut} />
+  }
   return <>{children}</>
 }

@@ -3,6 +3,7 @@ Recoza FastAPI Backend Server
 Personalized Recommendation & Conversational API powered by GraphRAG-MAR.
 """
 import os
+import re
 import time
 from collections import defaultdict, deque
 import sys
@@ -257,6 +258,13 @@ class RegisterRequest(BaseModel):
 
 class AuthLoginRequest(BaseModel):
     email: str
+    password: str
+
+class ForgotPasswordRequest(BaseModel):
+    email: str
+
+class ResetPasswordRequest(BaseModel):
+    access_token: str
     password: str
 
 class PreferencesUpdateRequest(BaseModel):
@@ -802,6 +810,45 @@ def logout(request: Request, response: Response):
         store.delete_session(token)
     end_session_cookie(response)
     return {"success": True}
+
+@app.post("/api/auth/forgot-password")
+def forgot_password(req: ForgotPasswordRequest, request: Request):
+    """Emails a reset link. The reply is the same whether or not the account exists, so it can't be used to probe emails."""
+    email = req.email.strip().lower()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise HTTPException(status_code=400, detail="Enter a valid email address.")
+    check_login_rate(request, email)
+    if not config.SUPABASE_ENABLED:
+        raise HTTPException(status_code=501, detail="Password reset by email is not set up on this server.")
+    try:
+        supabase_auth.send_recovery_email(email, f"{config.APP_URL}/reset-password")
+    except supabase_auth.SupabaseAuthError as e:
+        if e.status in (429, 503):  # the user can act on these: wait, or check the connection
+            raise HTTPException(status_code=e.status, detail=str(e))
+        # anything else (unknown email, unconfirmed account) gets the same answer as success
+    return {"success": True, "message": f"If an account exists for {email}, a reset link is on its way."}
+
+@app.post("/api/auth/reset-password")
+def reset_password(req: ResetPasswordRequest, request: Request, response: Response):
+    """Sets a new password with the token from the reset link, then signs that account out everywhere."""
+    if not limiter.hit(f"auth-ip:{client_ip(request)}", 20, 600):
+        raise HTTPException(status_code=429, detail="Too many attempts. Please wait 10 minutes and try again.")
+    if len(req.password) < 8:
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters.")
+    if not config.SUPABASE_ENABLED:
+        raise HTTPException(status_code=501, detail="Password reset by email is not set up on this server.")
+    if not req.access_token.strip():
+        raise HTTPException(status_code=400, detail="This reset link is incomplete. Request a new one.")
+    try:
+        sb_user = supabase_auth.set_password_with_recovery_token(req.access_token.strip(), req.password)
+    except supabase_auth.SupabaseAuthError as e:
+        if e.status in (401, 403):
+            raise HTTPException(status_code=400, detail="This reset link has expired or was already used. Request a new one.")
+        raise HTTPException(status_code=e.status, detail=str(e))
+    if sb_user.get("id"):
+        store.delete_user_sessions(f"sb_{sb_user['id']}")
+    end_session_cookie(response)
+    return {"success": True, "message": "Password updated. Sign in with your new password."}
 
 @app.get("/api/auth/config")
 def auth_config():

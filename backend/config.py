@@ -42,6 +42,9 @@ GROQ_MODEL = _first("GROQ_MODEL") or "openai/gpt-oss-120b"
 # Web search sends large search results to the model; the 20b model has more free-tier headroom.
 GROQ_WEB_MODEL = _first("GROQ_WEB_MODEL") or "openai/gpt-oss-20b"
 ALLOWED_ORIGINS = [o.strip() for o in _first("ALLOWED_ORIGINS").split(",") if o.strip()] or ["http://localhost:5173"]
+# Where the frontend lives: password-reset emails link to {APP_URL}/reset-password (add that URL to the
+# Supabase project's allowed redirect URLs). Defaults to the first allowed origin.
+APP_URL = (_first("APP_URL") or ALLOWED_ORIGINS[0]).rstrip("/")
 
 SUPABASE_ENABLED = bool(SUPABASE_URL and SUPABASE_KEY)
 
