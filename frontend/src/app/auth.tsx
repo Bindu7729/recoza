@@ -7,8 +7,10 @@ import type { UserProfile } from '../types'
 type AuthState = {
   user: UserProfile | null
   loading: boolean
+  exitTo: string | null
   setUser: (u: UserProfile | null) => void
-  signOut: () => Promise<void>
+  /** Ends the session and leaves the app: to the sign-in page unless `to` says otherwise. */
+  signOut: (to?: string) => Promise<void>
 }
 
 const AuthContext = createContext<AuthState | null>(null)
@@ -20,8 +22,14 @@ const clearLegacyStorage = () => {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<UserProfile | null>(null)
+  const [user, setUserState] = useState<UserProfile | null>(null)
   const [loading, setLoading] = useState(true)
+  // Where a deliberate sign-out sends the visitor; null while signed in or when a session simply expired.
+  const [exitTo, setExitTo] = useState<string | null>(null)
+  const setUser = useCallback((u: UserProfile | null) => {
+    if (u) setExitTo(null)
+    setUserState(u)
+  }, [])
 
   // Ask the server who we are: the HttpOnly session cookie is the only proof of sign-in.
   useEffect(() => {
@@ -39,12 +47,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('recoza:unauthorized', onUnauthorized)
   }, [])
 
-  const signOut = useCallback(async () => {
+  // RequireAuth does the leaving (see there), so there is no navigation here to race the guard.
+  const signOut = useCallback(async (to = '/login') => {
     await logoutSession()
-    setUser(null)
+    setExitTo(to)
+    setUserState(null)
   }, [])
 
-  return <AuthContext.Provider value={{ user, loading, setUser, signOut }}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{ user, loading, exitTo, setUser, signOut }}>{children}</AuthContext.Provider>
 }
 
 export function useAuth() {
@@ -63,10 +73,14 @@ export function FullPageLoader() {
 
 /** Signed-in users only; first-time users are sent to onboarding first. */
 export function RequireAuth({ children, allowFirstTime = false }: { children: ReactNode; allowFirstTime?: boolean }) {
-  const { user, loading } = useAuth()
+  const { user, loading, exitTo } = useAuth()
   const location = useLocation()
   if (loading) return <FullPageLoader />
-  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
+  // Signed out on purpose: go where sign-out said, with no "return to" path. Session expired or not signed
+  // in yet: sign in, then come back here. replace: Back must not reopen the app page that was just left.
+  if (!user) return exitTo
+    ? <Navigate to={exitTo} replace />
+    : <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
   if (user.is_first_time && !allowFirstTime) return <Navigate to="/onboarding" replace />
   return <>{children}</>
 }
@@ -81,7 +95,7 @@ export function GuestOnly({ children }: { children: ReactNode }) {
   if (user) {
     // Sent here mid-flow (e.g. by RequireAuth, or just after signing in): carry on where they were heading.
     if (state?.from) return <Navigate to={state.from} replace state={state.prompt ? { prompt: state.prompt } : null} />
-    return <SignedInCard user={user} onContinue={() => navigate(user.is_first_time ? '/onboarding' : '/app/chat')} onSignOut={signOut} />
+    return <SignedInCard user={user} onContinue={() => navigate(user.is_first_time ? '/onboarding' : '/app/chat')} onSignOut={() => signOut()} />
   }
   return <>{children}</>
 }

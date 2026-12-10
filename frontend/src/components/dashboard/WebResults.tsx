@@ -16,10 +16,10 @@ const SITE_LABEL: Record<LinkCheck['site_type'], string> = {
 
 const STATUS: Record<LinkCheck['status'], { icon: typeof CheckCircle2; text: string; cls: string }> = {
   verified: { icon: CheckCircle2, text: 'Link checked: page loads and mentions this product', cls: 'text-brand-strong' },
-  reachable: { icon: AlertTriangle, text: 'Page loads, but the product name was not found on it', cls: 'text-amber-700' },
+  reachable: { icon: AlertTriangle, text: 'Page loads, but the product name was not found on it', cls: 'text-warning' },
   blocked: { icon: HelpCircle, text: 'Site blocks automatic checks; open it to verify yourself', cls: 'text-muted' },
-  broken: { icon: XCircle, text: 'Link is not working', cls: 'text-rose-700' },
-  unsafe: { icon: XCircle, text: 'Unsafe link removed', cls: 'text-rose-700' },
+  broken: { icon: XCircle, text: 'Link is not working', cls: 'text-danger' },
+  unsafe: { icon: XCircle, text: 'Unsafe link removed', cls: 'text-danger' },
 }
 
 /**
@@ -82,7 +82,7 @@ export function WebResults({ results, sources, verify = false }: { results: WebP
                   {verify && (
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                       {check && <span className="rounded border border-line bg-app px-1.5 py-0.5 text-muted">{SITE_LABEL[check.site_type]}</span>}
-                      {check && !check.https && <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-amber-700">Not HTTPS</span>}
+                      {check && !check.https && <span className="rounded border border-gold/50 bg-gold/10 px-1.5 py-0.5 text-warning">Not HTTPS</span>}
                       {checking && !check && <span className="inline-flex items-center gap-1 text-faint"><Loader2 className="w-3 h-3 animate-spin" aria-hidden />Checking link…</span>}
                     </div>
                   )}

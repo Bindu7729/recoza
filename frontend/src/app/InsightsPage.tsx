@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { PageHeader } from './PageHeader'
 import { Link } from 'react-router'
 import { Globe, MessageSquare, Search, ThumbsDown, ThumbsUp } from 'lucide-react'
 import { fetchInsights } from '../api'
@@ -60,7 +61,7 @@ export function InsightsPage() {
     }
   }, [])
 
-  if (error && !data) return <p className="mx-auto max-w-5xl px-5 sm:px-8 py-8 text-rose-700">{error}</p>
+  if (error && !data) return <p className="mx-auto max-w-5xl px-5 sm:px-8 py-8 text-danger">{error}</p>
   if (!data) {
     return (
       <div className="mx-auto max-w-5xl px-5 sm:px-8 py-8 space-y-4" aria-busy="true">
@@ -80,26 +81,25 @@ export function InsightsPage() {
   ] as const
 
   return (
-    <div className="mx-auto max-w-5xl px-5 sm:px-8 py-8">
-      <header className="mb-6">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-semibold">Insights</h1>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs text-muted" role="status">
-            <span className={`size-2 rounded-full ${error ? 'bg-rose-500' : 'bg-brand'}`} aria-hidden />
+    <div className="mx-auto max-w-5xl px-4 md:px-8 pt-6 pb-12 md:pt-10">
+      <PageHeader
+        eyebrow="Your memory" title="Insights"
+        actions={
+          <span className="inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-line bg-surface px-3 py-1 font-mono text-[11px] uppercase tracking-wider text-muted" role="status">
+            <span className={`size-2 rounded-full ${error ? 'bg-danger' : 'bg-stamp'}`} aria-hidden />
             {error ? 'Offline, retrying' : `Live · updated ${timeAgo(data.generated_at)}`}
           </span>
-        </div>
-        <p className="mt-1 text-muted max-w-2xl">
-          What Recoza has learned from you, and how much each part counts when it ranks results.
-          This is the long-term half of its memory; constraints from the current chat are not shown here.
-        </p>
-      </header>
+        }
+      >
+        What Recoza has learned from you, and how much each part counts when it ranks results.
+        This is the long-term half of its memory; constraints from the current chat are not shown here.
+      </PageHeader>
 
       <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-6">
         {tiles.map(([label, n]) => (
           <div key={label} className="rounded-xl border border-line bg-surface p-4">
             <dt className="text-xs text-faint">{label}</dt>
-            <dd className="mt-1 font-display text-2xl font-semibold">{n}</dd>
+            <dd className="display mt-1 text-[34px] leading-none">{n}</dd>
           </div>
         ))}
       </dl>
@@ -113,7 +113,7 @@ export function InsightsPage() {
             ['Project questions', data.activity.by_mode.project, MessageSquare], ['No match', data.activity.by_mode.none, Search]] as const).map(([label, n, Icon]) => (
             <div key={label} className="rounded-lg border border-line bg-app px-3 py-2.5">
               <dt className="flex items-center gap-1.5 text-xs text-faint"><Icon className="size-3.5" aria-hidden />{label}</dt>
-              <dd className="mt-0.5 font-display text-xl font-semibold">{n}</dd>
+              <dd className="display mt-1 text-[26px] leading-none">{n}</dd>
             </div>
           ))}
         </dl>

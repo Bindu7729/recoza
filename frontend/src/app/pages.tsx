@@ -31,7 +31,6 @@ export function ChatPage() {
       onClearInitialPrompt={() => navigate(location.pathname, { replace: true, state: null })}
       onSessionCreated={id => navigate(`/app/chat/${id}`, { replace: true })}
       onNewChat={() => navigate('/app/chat')}
-      onSessionsChanged={shell.refreshSessions}
       onSavedChanged={shell.refreshSaved}
       onOpenItemDetail={item => navigate(itemPath(item))}
       onOpenMobileNav={shell.openMobileNav}
@@ -116,15 +115,21 @@ export function AuthRoute({ mode }: { mode: 'login' | 'register' }) {
 }
 
 export function NotFoundPage() {
+  // Inside the app, stay in the app: no link out to the public landing page.
+  const inApp = useLocation().pathname.startsWith('/app')
   return (
     <div className="min-h-[70vh] grid place-items-center px-5 text-center">
       <div>
         <p className="font-mono text-sm text-faint">404</p>
-        <h1 className="mt-2 text-3xl font-semibold">This page does not exist</h1>
+        <h1 className="display mt-2 text-[44px] md:text-[64px]">This page does not exist</h1>
         <p className="mt-3 text-muted">The link may be old, or the address has a typo.</p>
         <div className="mt-6 flex justify-center gap-3">
-          <Link to="/" className={btnPrimary}>Go to home</Link>
-          <Link to="/app/chat" className="inline-flex items-center rounded-md border border-line bg-surface px-4 py-2.5 text-sm font-semibold hover:bg-surface-muted">Open the app</Link>
+          {inApp
+            ? <Link to="/app/chat" className={btnPrimary}>Back to the assistant</Link>
+            : <>
+                <Link to="/" className={btnPrimary}>Go to home</Link>
+                <Link to="/app/chat" className="inline-flex items-center rounded-md border border-line bg-surface px-4 py-2.5 text-sm font-semibold hover:bg-surface-muted">Open the app</Link>
+              </>}
         </div>
       </div>
     </div>

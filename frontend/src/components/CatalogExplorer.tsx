@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
-import { Search, Filter, Star, Sparkles, ChevronLeft, ChevronRight, Compass, X } from 'lucide-react'
+import { PageHeader } from '../app/PageHeader'
+import { Search, Filter, Star, Sparkles, ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { Item } from '../types'
 import { fetchCatalog, fetchCategories } from '../api'
 
@@ -52,20 +53,11 @@ export const CatalogExplorer: React.FC<CatalogExplorerProps> = ({
   const totalPages = Math.ceil(total / limit)
 
   return (
-    <div className="mx-auto max-w-6xl px-5 sm:px-8 py-8">
+    <div className="mx-auto max-w-6xl px-4 md:px-8 pt-6 pb-12 md:pt-10">
       <div className="flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-line mb-6 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-2xl bg-brand-soft/70 border border-brand/30">
-              <Compass className="w-5 h-5 text-brand" />
-            </div>
-            <div>
-              <h2 className="text-xl font-bold text-ink tracking-tight">Discover</h2>
-              <p className="text-xs text-muted">Browse the catalog by community, category and rating. Open any product to see its graph neighbours.</p>
-            </div>
-          </div>
-        </div>
+        <PageHeader eyebrow="The catalog" title="Discover">
+          Browse the catalog by community, category and rating. Open any product to see its graph neighbours.
+        </PageHeader>
 
         {/* Filter Bar */}
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 mb-6 shrink-0">
@@ -123,7 +115,7 @@ export const CatalogExplorer: React.FC<CatalogExplorerProps> = ({
                     </h4>
                   </div>
                   <div className="flex items-center justify-between text-[11px] text-muted pt-2 border-t border-line/70">
-                    <div className="flex items-center gap-1 text-amber-700">
+                    <div className="flex items-center gap-1 text-warning">
                       <Star className="w-3 h-3 fill-current" />
                       <span>{item.average_rating || 4.6}</span>
                     </div>

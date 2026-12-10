@@ -1,13 +1,13 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router'
-import { Download } from 'lucide-react'
-import { clearChatHistory, clearSavedItems, exportMyData, resetMemory } from '../../api'
-import type { UserPreferences } from '../../types'
-import { MyPreferencesView } from '../../components/preferences/MyPreferencesView'
-import { SettingsModal as ResearchView } from '../../components/modals/SettingsModal'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
+import { Check, Download, RefreshCw } from 'lucide-react'
+import {
+  clearChatHistory, clearSavedItems, exportMyData, fetchEvaluationBenchmarks, fetchUserPreferences, resetMemory, saveUserPreferences,
+} from '../../api'
+import type { EvaluationData, UserPreferences } from '../../types'
 import { useAuth } from '../auth'
 import { useSettings } from './SettingsLayout'
-import { ConfirmDialog, Row, SectionHeader, Segmented, SettingsCard, Status, Toggle, btnDanger, btnDark, btnLine } from './ui'
+import { ConfirmDialog, Row, SectionHeader, Segmented, SettingsCard, Slider, Status, Toggle, btnDanger, btnDark, btnLine } from './ui'
 
 type St = { kind: 'idle' | 'ok' | 'error'; text?: string }
 const idle: St = { kind: 'idle' }
@@ -96,10 +96,137 @@ export function AssistantSection() {
   )
 }
 
+// Interests the backend knows how to seed (main.py INTEREST_KEYWORDS).
+const INTERESTS = [
+  { id: 'Building & Construction Sets', desc: 'LEGO, architectural sets, modular bricks' },
+  { id: 'Puzzles & Family Board Games', desc: 'Jigsaws, strategy and party games' },
+  { id: 'STEM & Learning Toys', desc: 'Robotics, science kits, logic circuits' },
+  { id: 'Arts & Creative Crafts', desc: 'Painting, sculpting, DIY kits' },
+  { id: 'Pretend Play & Dolls', desc: 'Dolls, action figures, storytelling' },
+  { id: 'Vehicles & Action Playsets', desc: 'Die-cast cars, tracks, remote control' },
+  { id: 'Outdoor & Active Play', desc: 'Ride-ons, sports sets, outdoor gear' },
+]
+// Server defaults (storage.py DEFAULT_PREFERENCES); `??` keeps a real 0 instead of replacing it.
+const tuningOf = (p: Partial<UserPreferences>) => ({
+  interests: p.interests ?? [],
+  relevance: p.relevance_weight ?? 75,
+  familiarity: p.familiarity_weight ?? 60,
+  discovery: p.discovery_weight ?? 70,
+  maxPrice: p.price_range?.[1] ?? 200,
+})
+type Tuning = ReturnType<typeof tuningOf>
+const sameTuning = (a: Tuning, b: Tuning) =>
+  a.relevance === b.relevance && a.familiarity === b.familiarity && a.discovery === b.discovery && a.maxPrice === b.maxPrice &&
+  a.interests.length === b.interests.length && a.interests.every(i => b.interests.includes(i))
+
 export function PersonalizationSection() {
   const { user } = useSettings()
   const { setUser } = useAuth()
-  return <div className="-mx-5 sm:-mx-8 -my-8"><MyPreferencesView user={user} onUpdateUser={setUser} /></div>
+  const saved = tuningOf(user.preferences)
+  const [t, setT] = useState<Tuning>(saved)
+  const [affinity, setAffinity] = useState<Record<string, number> | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [st, setSt] = useState<St>(idle)
+  const dirty = !sameTuning(t, saved)
+  const set = (patch: Partial<Tuning>) => { setT(x => ({ ...x, ...patch })); setSt(idle) }
+
+  useEffect(() => {
+    fetchUserPreferences(user.user_id).then(d => setAffinity(d.memory_affinity || {})).catch(() => setAffinity({}))
+  }, [user.user_id])
+
+  const save = async () => {
+    setBusy(true); setSt(idle)
+    try {
+      const r = await saveUserPreferences(user.user_id, {
+        interests: t.interests, relevance_weight: t.relevance, familiarity_weight: t.familiarity,
+        discovery_weight: t.discovery, price_range: [0, t.maxPrice],
+      })
+      setUser(r.user)
+      if (r.memory_affinity) setAffinity(r.memory_affinity)
+      setSt({ kind: 'ok', text: 'Saved' })
+    } catch (e) { setSt({ kind: 'error', text: errText(e) }) }
+    finally { setBusy(false) }
+  }
+
+  const ranked = Object.entries(affinity || {}).sort((a, b) => b[1] - a[1]).slice(0, 6)
+  return (
+    <>
+      <SectionHeader
+        title="Personalization"
+        description="What you're into, and how much each signal counts when ranking."
+        actions={<>
+          <Status state={st} />
+          <button className={btnLine} disabled={!dirty || busy} onClick={() => { setT(saved); setSt(idle) }}>Undo</button>
+          <button className={btnDark} disabled={!dirty || busy} onClick={save}>{busy ? 'Saving…' : 'Save changes'}</button>
+        </>}
+      />
+      <div className="space-y-6">
+        <SettingsCard title="Interests" description={`Picking one nudges your recommendations toward that part of the catalog graph. ${t.interests.length} of ${INTERESTS.length} selected.`}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {INTERESTS.map(({ id, desc }) => {
+              const on = t.interests.includes(id)
+              return (
+                <button
+                  key={id} type="button" aria-pressed={on}
+                  onClick={() => set({ interests: on ? t.interests.filter(x => x !== id) : [...t.interests, id] })}
+                  className={`flex items-start gap-3 rounded-xl border-[1.5px] p-4 text-left transition-[border-color,box-shadow,transform] duration-150 cursor-pointer ${
+                    on ? 'border-ink bg-app shadow-[3px_4px_0_var(--hard)] -translate-y-px' : 'border-line bg-surface hover:border-ink/50'}`}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="label-cond block text-[17px]">{id}</span>
+                    <span className="mt-0.5 block text-[13px] text-muted">{desc}</span>
+                  </span>
+                  <span className={`grid size-6 shrink-0 place-items-center rounded-md border-2 transition-colors ${on ? 'border-ink bg-accent text-paper' : 'border-line'}`} aria-hidden>
+                    {on && <Check className="size-3.5" strokeWidth={3} />}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </SettingsCard>
+
+        <SettingsCard title="Ranking balance" description="How the ranker weighs each signal. The defaults are 75, 60 and 70.">
+          <div className="grid gap-6 sm:grid-cols-3">
+            <Slider label="Personal relevance" value={t.relevance} format={v => `${v}%`} onChange={v => set({ relevance: v })}
+              hint="Items close to what you liked and saved." />
+            <Slider label="Familiarity" value={t.familiarity} format={v => `${v}%`} onChange={v => set({ familiarity: v })}
+              hint="Well-reviewed, popular picks." />
+            <Slider label="Discovery" value={t.discovery} format={v => `${v}%`} onChange={v => set({ discovery: v })}
+              hint="Variety across communities (MMR). Same as λ in AI & recommendations." />
+          </div>
+          <div className="mt-6 border-t-[1.5px] border-line pt-5">
+            <Slider label="Toy budget ceiling" value={t.maxPrice} min={20} max={250} step={5} format={v => `$${v}`} onChange={v => set({ maxPrice: v })}
+              hint="Applies to toys (priced in USD) when a chat doesn't name a budget." />
+          </div>
+        </SettingsCard>
+
+        <SettingsCard
+          title="What Recoza has learned"
+          description={<>Built from your likes, saves and interests. Older signals fade with memory decay α = <span className="font-mono">{(user.preferences.memory_decay ?? 0.85).toFixed(2)}</span>, which you can change in <Link to="../assistant" className="font-medium text-accent-ink underline">AI & recommendations</Link>.</>}
+        >
+          {affinity === null ? (
+            <div className="space-y-3" aria-busy="true">{[0, 1, 2].map(i => <div key={i} className="h-5 rounded bg-surface-muted animate-pulse" />)}</div>
+          ) : ranked.length === 0 ? (
+            <p className="rounded-xl border-[1.5px] border-dashed border-line px-4 py-6 text-center text-sm text-faint">
+              Nothing learned yet. Pick interests above, or like and save products in chat.
+            </p>
+          ) : (
+            <ul className="space-y-3">
+              {ranked.map(([cid, w]) => (
+                <li key={cid} className="grid grid-cols-[7.5rem_1fr_3rem] items-center gap-3 text-sm">
+                  <span className="text-muted">Community #{cid}</span>
+                  <span className="h-2.5 overflow-hidden rounded-full bg-surface-muted">
+                    <span className="block h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${Math.max(3, w * 100)}%` }} />
+                  </span>
+                  <span className="text-right font-mono text-[13px]">{Math.round(w * 100)}%</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </SettingsCard>
+      </div>
+    </>
+  )
 }
 
 export function PrivacySection() {
@@ -120,7 +247,7 @@ export function PrivacySection() {
 
   const actions = {
     chats: { title: 'Clear chat history?', body: 'All saved conversations will be deleted. This cannot be undone.', label: 'Delete all chats',
-      run: async () => { const r = await clearChatHistory(); shell.refreshSessions(); setSt({ kind: 'ok', text: `Deleted ${r.deleted} chats` }) } },
+      run: async () => { const r = await clearChatHistory(); setSt({ kind: 'ok', text: `Deleted ${r.deleted} chats` }) } },
     saved: { title: 'Clear saved items?', body: 'Every product you saved will be removed from your list.', label: 'Clear saved items',
       run: async () => { const r = await clearSavedItems(); shell.refreshSaved(); setSt({ kind: 'ok', text: `Removed ${r.deleted} saved items` }) } },
     memory: { title: 'Reset AI memory?', body: 'Recoza forgets your interaction history, likes, dislikes and feedback, so recommendations start fresh. Your profile, settings, saved items and chats are kept.', label: 'Reset memory',
@@ -175,8 +302,126 @@ export function AppearanceSection() {
 }
 
 export function ResearchSection() {
-  const { user } = useSettings()
-  const { signOut } = useAuth()
-  const navigate = useNavigate()
-  return <div className="-mx-5 sm:-mx-8 -my-8"><ResearchView user={user} onLogout={() => { navigate('/'); signOut() }} /></div>
+  const { user, account } = useSettings()
+  const p = user.preferences
+  const [data, setData] = useState<EvaluationData | null>(null)
+  const [failed, setFailed] = useState(false)
+  const load = () => { setFailed(false); fetchEvaluationBenchmarks().then(setData).catch(() => setFailed(true)) }
+  useEffect(load, [])
+
+  const models = data ? Object.entries(data.benchmarks || {}) : []
+  const metrics = ['HR@5', 'HR@10', 'NDCG@5', 'NDCG@10', 'Comm_ILD@10', 'Latency_ms'] as const
+  // Best value per column: lowest latency, highest everything else.
+  const best = Object.fromEntries(metrics.map(m => {
+    const vals = models.map(([, v]) => v[m]).filter(x => typeof x === 'number')
+    return [m, m === 'Latency_ms' ? Math.min(...vals) : Math.max(...vals)]
+  }))
+  const params: [string, string, string][] = [
+    ['Memory decay α', (p.memory_decay ?? 0.85).toFixed(2), 'assistant'],
+    ['Diversity λ (MMR)', lambdaFrom(p.discovery_weight ?? 70).toFixed(2), 'assistant'],
+    ['Personal relevance', `${p.relevance_weight ?? 75}%`, 'personalization'],
+    ['Familiarity', `${p.familiarity_weight ?? 60}%`, 'personalization'],
+    ['Results per reply', String(p.results_count ?? 4), 'assistant'],
+    ['Response style', p.ai_mode === 'rule' ? 'Rule-based' : 'Natural (LLM)', 'assistant'],
+  ]
+
+  return (
+    <>
+      <SectionHeader title="Research & system" description="Live engine numbers, your ranking parameters and the GraphRAG-MAR evaluation." />
+      <div className="space-y-6">
+        <SettingsCard title="Live system" description={data?.dataset}>
+          {failed ? (
+            <div className="flex items-center justify-between gap-3 text-sm text-danger">
+              Couldn't reach the engine.
+              <button className={btnLine} onClick={load}><RefreshCw className="size-4" aria-hidden />Retry</button>
+            </div>
+          ) : (
+            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {([
+                ['Catalog items', data?.catalog_items.toLocaleString()],
+                ['Graph edges', data?.graph_edges.toLocaleString()],
+                ['Communities', data?.communities],
+                ['Modularity Q', data?.modularity_q.toFixed(4)],
+                ['Language model', account ? (account.llm_available ? 'Connected' : 'Not configured') : undefined],
+                ['Sign-in', account ? ({ supabase: 'Supabase', demo: 'Demo profile', local: 'Local' } as const)[account.type] : undefined],
+              ] as const).map(([k, v]) => (
+                <div key={k} className="rounded-xl border-[1.5px] border-line bg-app px-4 py-3">
+                  <dt className="font-mono text-[11px] uppercase tracking-wider text-faint">{k}</dt>
+                  <dd className="display mt-1 text-[24px] leading-none">{v ?? <span className="inline-block h-5 w-14 rounded bg-surface-muted animate-pulse" />}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </SettingsCard>
+
+        <SettingsCard title="Your ranking parameters" description="What the ranker uses for your account right now.">
+          {params.map(([k, v, to]) => (
+            <Row key={k} label={k}>
+              <span className="flex items-center gap-3">
+                <span className="font-mono text-sm font-semibold">{v}</span>
+                <Link to={`../${to}`} className="text-xs font-medium text-accent-ink hover:underline">Change</Link>
+              </span>
+            </Row>
+          ))}
+        </SettingsCard>
+
+        <SettingsCard title="Benchmarks" description="Leave-one-out evaluation on the Amazon Toys & Games graph. The best value in each column is in bold.">
+          {!data ? <div className="h-40 rounded-xl bg-surface-muted animate-pulse" aria-busy="true" /> : (
+            <div className="-mx-5 overflow-x-auto sm:mx-0">
+              <table className="w-full min-w-[36rem] text-left text-sm">
+                <thead>
+                  <tr className="border-b-[1.5px] border-ink font-mono text-[11px] uppercase tracking-wider text-faint">
+                    <th className="py-2 pl-5 pr-3 font-medium sm:pl-0">Model</th>
+                    {metrics.map(m => <th key={m} className="px-2 py-2 text-right font-medium">{m === 'Latency_ms' ? 'Latency' : m.replace('_', '-')}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {models.map(([name, v]) => {
+                    const ours = /proposed|ours/i.test(name)
+                    return (
+                      <tr key={name} className={`border-b border-line last:border-0 ${ours ? 'bg-app' : ''}`}>
+                        <td className={`py-2.5 pl-5 pr-3 sm:pl-2 ${ours ? 'font-semibold text-accent-ink' : ''}`}>{name}</td>
+                        {metrics.map(m => (
+                          <td key={m} className={`px-2 py-2.5 text-right font-mono text-[13px] ${v[m] === best[m] ? 'font-bold text-ink' : 'text-muted'}`}>
+                            {m === 'Latency_ms' ? `${v[m]}ms` : v[m]?.toFixed(4)}
+                          </td>
+                        ))}
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </SettingsCard>
+
+        <SettingsCard title="Ablation study" description="What each part of the system contributes, by removing it.">
+          {!data ? <div className="h-32 rounded-xl bg-surface-muted animate-pulse" aria-busy="true" /> : (
+            <ul className="divide-y divide-line">
+              {data.ablation_study.map(a => (
+                <li key={a.configuration} className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold">{a.configuration}</p>
+                    <p className="mt-0.5 text-xs text-faint leading-relaxed">{a.description}</p>
+                  </div>
+                  <p className="shrink-0 font-mono text-[12px] text-muted sm:text-right">
+                    HR@10 {a.hr_10.toFixed(3)} · ILD {a.comm_ild_10.toFixed(3)}
+                    {a.diversity_delta && a.diversity_delta !== 'N/A' && (
+                      <span className={`ml-2 font-semibold ${a.diversity_delta.startsWith('-') ? 'text-danger' : 'text-stamp'}`}>{a.diversity_delta}</span>
+                    )}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </SettingsCard>
+
+        {data && data.key_takeaways.length > 0 && (
+          <ul className="space-y-2 text-sm text-muted">
+            {data.key_takeaways.map(k => <li key={k} className="flex gap-2"><Check className="mt-0.5 size-4 shrink-0 text-stamp" aria-hidden />{k}</li>)}
+          </ul>
+        )}
+      </div>
+    </>
+  )
 }

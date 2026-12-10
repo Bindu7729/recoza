@@ -1,38 +1,44 @@
 @import "tailwindcss";
 
-/* ── Recoza app tokens (cream + teal); the landing page uses Paper & Ink below ── */
+/* ── Paper & Ink (StudyHub / vamsee.tech / Mimo family), app-wide ──────────────
+   Recoza's own token names (app, surface, line, ink, brand, stamp…) are kept, so every screen that uses
+   them is recoloured here: brand = rust, stamp = teal (the secondary tone), line = the hairline.
+   Landing/auth extras (paper, card, hair, accent, note…) are the StudyHub names for the same palette. */
 @theme {
-  --font-display: 'Bricolage Grotesque', system-ui, sans-serif;
-  --font-sans: 'Instrument Sans', system-ui, -apple-system, sans-serif;
+  --font-display: 'Anton', Impact, sans-serif;
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 
-  --color-app: #f8f4ea;
-  --color-surface: #fffdf7;
-  --color-surface-muted: #f1ead9;
-  --color-line: #e4dac4;
-  --color-ink: #1c2733;
-  --color-ink-hover: #111a24;
-  --color-muted: #4f4b45;
-  --color-faint: #6b655c;
-  --color-brand: #0f766e;
-  --color-brand-strong: #115e59;
-  --color-brand-deep: #0b3b38;
-  --color-brand-soft: #e1eee8;
-  --color-stamp: #b4532a;
-  --color-stamp-soft: #f8e6da;
-  --color-stamp-line: #eac3ad;
+  --color-app: #f5efe6;           /* paper */
+  --color-surface: #fbf8f2;       /* card */
+  --color-surface-muted: #efe7da; /* card-2: hover, selected, sunken */
+  --color-line: #ddd3c3;          /* hairline (ink 14% on paper, opaque) */
+  --color-ink: #191614;
+  --color-ink-hover: #322c28;
+  --color-muted: #4a4541;         /* body text: ink 78% */
+  --color-faint: #6b645e;         /* meta: 4.9:1 on paper */
+  --color-brand: #a34a28;         /* rust that passes AA for small text (plain rust #c8603a is 3.5:1) */
+  --color-brand-strong: #86391c;
+  --color-brand-deep: #151311;    /* night */
+  --color-brand-soft: #f3e2d7;
+  --color-stamp: #2f6f6a;         /* teal: liked, done, web results */
+  --color-stamp-soft: #e0ecea;
+  --color-stamp-line: #b4d2ce;
+  --color-warning: #886623;       /* gold is too light for text: gold 55% into ink */
 
   --ease-out-strong: cubic-bezier(.23, 1, .32, 1);
-  --shadow-e1: 0 1px 2px #402e140d, 0 1px 1px #402e1408;
-  --shadow-e2: 0 1px 2px #402e140f, 0 4px 12px -2px #402e1417;
-  --shadow-e3: 0 2px 4px #402e140f, 0 12px 32px -6px #402e1429, 0 24px 64px -12px #402e1424;
+  /* no soft shadows in Paper & Ink: a hairline, or a hard offset ink shadow, nothing in between */
+  --shadow-e1: 0 0 #0000;
+  --shadow-e2: 3px 4px 0 #191614;
+  --shadow-e3: 5px 6px 0 #191614;
+  --shadow-sm: 0 0 #0000;
+  --shadow-md: 2px 3px 0 #191614;
+  --shadow-lg: 4px 5px 0 #191614;
+  --shadow-xl: 5px 6px 0 #191614;
+  --shadow-2xl: 6px 7px 0 #191614;
 }
 
-/* ── Paper & Ink (StudyHub / vamsee.tech / Mimo family) ──────────────
-   Landing and auth pages for now (both wrap in `.landing`): every token lives there, so the app screens keep the
-   cream + teal theme above. `ink`, `line` and the fonts are re-pointed inside `.landing`;
-   `line` there is the 2.4px outline colour, `hair` the 1px divider. */
-.landing {
+:root {
   --paper: #f5efe6;
   --paper-2: #ece3d4;
   --card: #fbf8f2;
@@ -40,7 +46,7 @@
   --hard: #191614;
   --dots: rgb(25 22 20 / 0.09);
   --accent: #c8603a;
-  --accent-ink: #a34a28; /* rust text under 18px: 5.2:1 on paper (plain rust is 3.5:1) */
+  --accent-ink: #a34a28; /* rust text under 18px: 5.2:1 on paper */
   --note: #2f6f6a;
   --gold: #e3a72f;
   --danger: #b3261e;
@@ -48,22 +54,19 @@
   --body: rgb(25 22 20 / 0.78);
   --mute: rgb(25 22 20 / 0.62);
   --hair: rgb(25 22 20 / 0.14);
-  --color-ink: #191614;
-  --color-line: #191614;
-  --font-sans: 'Inter', system-ui, sans-serif;
-  --font-display: 'Anton', Impact, sans-serif;
+}
 
-  background-color: var(--paper);
-  background-image: radial-gradient(var(--dots) 1.1px, transparent 1.5px);
-  background-size: 22px 22px;
-  color: var(--color-ink);
-  font-family: var(--font-sans);
+/* Landing and auth pages: `line` there is the 2.4px ink outline, not the hairline. */
+.landing {
+  --color-line: #191614;
   overflow-x: clip;
 }
-.landing ::selection { background: var(--accent); color: var(--paper); }
-.landing :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
-.landing :where(button, a, [role="button"]) { transition: scale 140ms cubic-bezier(.2, 0, 0, 1); }
-.landing :where(button, a, [role="button"]):not(:disabled, .no-press):active { scale: .97; }
+
+::selection { background: var(--accent); color: var(--paper); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+/* every tap gets a small press, like a native app (Mimo) */
+:where(button, a, [role="button"]) { transition: scale 140ms cubic-bezier(.2, 0, 0, 1); }
+:where(button, a, [role="button"]):not(:disabled, .no-press):active { scale: .97; }
 
 @theme inline {
   --color-paper: var(--paper);
@@ -85,7 +88,7 @@
 
 /* outlined object with a hard offset shadow */
 .brut {
-  border: 2.4px solid var(--color-line);
+  border: 2.4px solid var(--color-ink);
   box-shadow: 4px 5px 0 var(--hard);
   transition: transform .18s ease, box-shadow .18s ease;
 }
@@ -96,6 +99,7 @@
 .label-cond { font-family: var(--font-cond); font-weight: 700; letter-spacing: .01em; }
 
 /* Anton ships one weight: never faux-bold it */
+.font-display { font-weight: 400 !important; }
 .display {
   font-family: var(--font-display);
   font-weight: 400 !important;
@@ -140,8 +144,8 @@
 @keyframes ticker { to { transform: translateX(-50%); } }
 
 @media (prefers-reduced-motion: reduce) {
-  /* landing animations all loop (ticker, sticker spin, loading pulse): stop them; a 1ms loop would only jitter */
-  .landing *, .landing *::before, .landing *::after { animation: none !important; transition-duration: 1ms !important; }
+  /* our animations loop (ticker, sticker spin, spinners, typing dots): stop them; a 1ms loop would only jitter */
+  *, *::before, *::after { animation: none !important; transition-duration: 1ms !important; }
 }
 
 @keyframes typing-dot { 0%, 80%, 100% { opacity: .25 } 40% { opacity: 1 } }
@@ -156,34 +160,52 @@
   body {
     font-family: var(--font-sans);
     color: var(--color-ink);
-    background-color: var(--color-app);
+    background-color: var(--paper);
+    background-image: radial-gradient(var(--dots) 1.1px, transparent 1.5px);
+    background-size: 22px 22px;
     overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
   }
-  h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.015em; }
+  h1, h2, h3 { letter-spacing: -0.01em; }
+  /* iOS zooms into any field under 16px */
+  @media (max-width: 767px) {
+    input:not([type="range"], [type="checkbox"], [type="radio"]), select, textarea { font-size: 16px; }
+  }
 }
 
-/* Shared panel / pill / button classes used by the app screens (paper theme). */
+/* Shared app classes, restyled to Paper & Ink. */
+/* object panel: ink outline + hard shadow */
 .aurora-card {
   background: var(--color-surface);
-  border: 1px solid var(--color-line);
-  box-shadow: var(--shadow-e2);
+  border: 2.4px solid var(--color-ink);
+  box-shadow: 4px 5px 0 var(--hard);
 }
+/* quiet pill / chip: hairline */
 .aurora-pill {
   background: var(--color-surface);
-  border: 1px solid var(--color-line);
+  border: 1.5px solid var(--color-line);
 }
-.aurora-pill:hover { background: var(--color-surface-muted); }
+.aurora-pill:hover { background: var(--color-surface-muted); border-color: var(--color-ink); }
+/* primary action: ink sticker button */
 .aurora-btn-glow {
   background: var(--color-ink);
-  border: 1px solid var(--color-ink);
-  color: var(--color-surface) !important;
-  transition: background-color .15s;
+  border: 2.4px solid var(--color-ink);
+  color: var(--paper) !important;
+  font-family: var(--font-cond);
+  font-weight: 700;
+  letter-spacing: .02em;
+  box-shadow: 3px 4px 0 var(--accent);
+  transition: transform .15s, box-shadow .15s;
 }
-.aurora-btn-glow:hover { background: var(--color-ink-hover); }
+.aurora-btn-glow:hover { transform: translate(-1px, -1px); box-shadow: 4px 5px 0 var(--accent); }
+.aurora-btn-glow:active { transform: translate(3px, 4px); box-shadow: none; }
+
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
 
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--color-line); border-radius: 9999px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--color-faint); }
 
-input[type=range] { accent-color: var(--color-brand); }
+input[type=range] { accent-color: var(--accent); }

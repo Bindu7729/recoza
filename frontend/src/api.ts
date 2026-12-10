@@ -307,6 +307,18 @@ export async function saveChatSession(params: {
   return data.session
 }
 
+/** Rename and/or pin a chat. */
+export async function updateChatSession(sessionId: string, changes: { title?: string; pinned?: boolean }): Promise<{ title: string; pinned: boolean }> {
+  const res = await apiFetch(`${BASE_URL}/chat/sessions/${encodeURIComponent(sessionId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(changes)
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.detail || 'Could not update this chat.')
+  return data
+}
+
 export async function deleteChatSession(userId: string, sessionId: string): Promise<boolean> {
   const res = await apiFetch(`${BASE_URL}/chat/sessions/${encodeURIComponent(sessionId)}?user_id=${encodeURIComponent(userId)}`, {
     method: 'DELETE'

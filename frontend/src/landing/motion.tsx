@@ -111,7 +111,7 @@ export function Ticker({ items }: { items: string[] }) {
   )
 }
 
-/** Sticker buttons (StudyHub components/ui/Button.tsx). primary = ink · accent = rust, large CTAs only · secondary = card + outline. */
+/** Sticker buttons (StudyHub components/ui/Button.tsx). primary = ink · accent = rust, large CTAs only · secondary = card + outline · danger. Used app-wide. */
 const btnBase =
   'label-cond inline-flex items-center justify-center gap-2 select-none cursor-pointer rounded-xl transition-[transform,box-shadow] duration-150 disabled:opacity-50 disabled:pointer-events-none'
 const sticker =
@@ -121,6 +121,7 @@ const variants = {
   accent: `${sticker} bg-accent text-paper border-line`,
   secondary: `${sticker} bg-card text-ink border-line`,
   ghost: 'text-body hover:text-ink hover:bg-card-2',
+  danger: `${sticker} bg-danger text-paper border-ink`,
 }
 const sizes = { sm: 'h-9 px-3.5 text-[14px]', default: 'h-[42px] px-5 text-[15px]', lg: 'h-[52px] px-6 text-[19px]' }
 

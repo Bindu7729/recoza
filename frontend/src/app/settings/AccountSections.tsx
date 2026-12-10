@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router'
 import { changePassword, deleteAccount, logoutEverywhere, updateProfile } from '../../api'
 import { useAuth } from '../auth'
 import { useSettings } from './SettingsLayout'
@@ -44,7 +43,7 @@ export function ProfileSection() {
           footer={<><Status state={st} /><button type="submit" disabled={!dirty || saving} className={btnDark}>{saving ? 'Saving…' : 'Save changes'}</button></>}
         >
           <div className="flex items-center gap-4 mb-6">
-            <div className="size-14 rounded-full bg-brand text-white grid place-items-center text-xl font-semibold" aria-hidden>
+            <div className="size-14 rounded-full bg-brand text-paper grid place-items-center text-xl font-semibold" aria-hidden>
               {(name || 'U')[0].toUpperCase()}
             </div>
             <div className="min-w-0">
@@ -71,9 +70,8 @@ export function ProfileSection() {
 }
 
 export function SecuritySection() {
-  const { user, account, reloadAccount } = useSettings()
+  const { user, account } = useSettings()
   const { signOut } = useAuth()
-  const navigate = useNavigate()
   const [cur, setCur] = useState('')
   const [next, setNext] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -119,7 +117,7 @@ export function SecuritySection() {
           title="Sessions"
           description="Signing in on a browser creates a session that lasts 7 days. It is stored in a secure cookie that page scripts cannot read."
           footer={<>
-            <button onClick={() => { navigate('/'); signOut() }} className={btnLine}>Sign out</button>
+            <button onClick={() => signOut()} className={btnLine}>Sign out</button>
             <button onClick={() => setAskAll(true)} className={btnDanger}>Sign out everywhere</button>
           </>}
         >
@@ -136,7 +134,7 @@ export function SecuritySection() {
         open={askAll} onClose={() => setAskAll(false)}
         title="Sign out everywhere?" confirmLabel="Sign out everywhere"
         body="Every browser signed in to this account, including this one, will be signed out."
-        onConfirm={async () => { await logoutEverywhere(); reloadAccount(); navigate('/'); await signOut() }}
+        onConfirm={async () => { await logoutEverywhere(); await signOut() }}
       />
     </>
   )
@@ -145,7 +143,6 @@ export function SecuritySection() {
 export function DangerSection() {
   const { account } = useSettings()
   const { signOut } = useAuth()
-  const navigate = useNavigate()
   const [ask, setAsk] = useState(false)
   const isDemo = account?.type === 'demo'
   return (
@@ -164,7 +161,7 @@ export function DangerSection() {
         open={ask} onClose={() => setAsk(false)}
         title="Delete your account?" confirmLabel="Delete permanently" requireText="DELETE"
         body="This removes all of your Recoza data immediately. It cannot be undone. Export your data first if you want a copy."
-        onConfirm={async () => { await deleteAccount(); navigate('/'); await signOut() }}
+        onConfirm={async () => { await deleteAccount(); await signOut('/') }}
       />
     </>
   )

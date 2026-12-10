@@ -392,10 +392,25 @@ class PersistentStore:
                 "title": s.get("title", "New Conversation"),
                 "created_at": s.get("created_at", time.time()),
                 "updated_at": s.get("updated_at", time.time()),
-                "message_count": len(s.get("messages", []))
+                "message_count": len(s.get("messages", [])),
+                "pinned": bool(s.get("pinned")),
             }
-            for s in sorted(sessions, key=lambda x: x.get("updated_at", 0), reverse=True)
+            # Pinned chats first, then most recent.
+            for s in sorted(sessions, key=lambda x: (bool(x.get("pinned")), x.get("updated_at", 0)), reverse=True)
         ]
+
+    def update_chat_session(self, user_id: str, session_id: str, title: Optional[str] = None,
+                            pinned: Optional[bool] = None) -> Optional[Dict[str, Any]]:
+        """Rename and/or pin a chat. A renamed chat keeps its name: the chat page's automatic title no longer replaces it."""
+        for s in self.data["chat_sessions"].get(user_id, []):
+            if s["session_id"] == session_id:
+                if title is not None:
+                    s["title"], s["title_locked"] = title, True
+                if pinned is not None:
+                    s["pinned"] = pinned
+                self._save()
+                return s
+        return None
 
     def get_chat_session(self, user_id: str, session_id: str) -> Optional[Dict[str, Any]]:
         sessions = self.data["chat_sessions"].get(user_id, [])
@@ -412,7 +427,8 @@ class PersistentStore:
         now = time.time()
         for s in sessions:
             if s["session_id"] == session_id:
-                s["title"] = title or s["title"]
+                if not s.get("title_locked"):
+                    s["title"] = title or s["title"]
                 s["messages"] = messages
                 s["updated_at"] = now
                 self._save()

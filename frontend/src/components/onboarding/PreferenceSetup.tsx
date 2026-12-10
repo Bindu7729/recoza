@@ -69,7 +69,7 @@ export const PreferenceSetup: React.FC<PreferenceSetupProps> = ({ user, onComple
               <Sparkles className="w-3 h-3 text-brand" />
               <span>Step 1 of 1 · First-Time Personalization</span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-ink tracking-tight">
+            <h1 className="display text-[40px] md:text-[56px]">
               Personalize Your Recoza Experience
             </h1>
             <p className="text-xs sm:text-sm text-muted mt-1">
@@ -127,7 +127,7 @@ export const PreferenceSetup: React.FC<PreferenceSetupProps> = ({ user, onComple
                     </div>
 
                     <div className={`w-5 h-5 rounded-lg flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
-                      isSelected ? 'bg-brand text-white font-bold' : 'border border-line'
+                      isSelected ? 'bg-brand text-paper font-bold' : 'border border-line'
                     }`}>
                       {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                     </div>
@@ -249,7 +249,7 @@ export const PreferenceSetup: React.FC<PreferenceSetupProps> = ({ user, onComple
             >
               {saving ? (
                 <>
-                  <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  <div className="w-3.5 h-3.5 border-2 border-paper border-t-transparent rounded-full animate-spin" />
                   <span>Saving Preferences...</span>
                 </>
               ) : (

@@ -101,7 +101,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
 
             {/* Price & Rating */}
             <div className="flex items-center gap-4 text-sm text-muted pt-2 border-t border-line">
-              <div className="flex items-center gap-1.5 text-amber-700">
+              <div className="flex items-center gap-1.5 text-warning">
                 <Star className="w-4 h-4 fill-current" />
                 <span className="font-bold text-ink">{item.average_rating || 4.7}</span>
                 <span className="text-xs text-muted">({item.rating_number?.toLocaleString() || '150+'} ratings)</span>
@@ -146,7 +146,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
           {/* Limitations Notice */}
           {item.explanation?.limitations && (
             <div className="pt-2 border-t border-line/70 flex items-start gap-1.5 text-[11px] text-muted">
-              <span className="text-amber-700 font-bold shrink-0">Note:</span>
+              <span className="text-warning font-bold shrink-0">Note:</span>
               <span>{item.explanation.limitations}</span>
             </div>
           )}
@@ -195,7 +195,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
             </button>
             <button
               onClick={() => onFeedback(item.item_id, 'dislike')}
-              className="p-2 rounded-xl bg-rose-100 text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
+              className="p-2 rounded-xl bg-danger/10 text-danger hover:bg-danger/10 transition-colors cursor-pointer"
               title="Dislike"
             >
               <ThumbsDown className="w-4 h-4" />

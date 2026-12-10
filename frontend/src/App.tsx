@@ -1,6 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router'
 import { Landing } from './landing/Landing'
-import { AuthProvider, GuestOnly, RequireAuth, useAuth } from './app/auth'
+import { AuthProvider, GuestOnly, RequireAuth } from './app/auth'
 import { AppShell } from './app/AppShell'
 import {
   AuthRoute, ChatPage, DiscoverPage, ItemPage, NotFoundPage, OnboardingPage, SavedPage,
@@ -15,18 +15,12 @@ import {
 } from './app/settings/PreferenceSections'
 
 function LandingRoute() {
-  const { user, signOut } = useAuth()
+  // The landing page is public marketing: it never shows who is signed in. Sign-in and sign-up decide that.
   const navigate = useNavigate()
   return (
     <Landing
-      userName={user ? user.name || user.email : null}
-      onSignOut={signOut}
-      onSignIn={() => navigate(user ? '/app/chat' : '/login')}
-      onGetStarted={() => navigate(user ? '/app/chat' : '/signup')}
-      onOpenAppWithPrompt={prompt =>
-        user
-          ? navigate('/app/chat', { state: { prompt } })
-          : navigate('/login', { state: { from: '/app/chat', prompt } })}
+      onSignIn={() => navigate('/login')}
+      onGetStarted={() => navigate('/signup')}
     />
   )
 }

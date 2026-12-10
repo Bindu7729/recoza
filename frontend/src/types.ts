@@ -193,6 +193,7 @@ export interface ChatSessionSummary {
   created_at: number;
   updated_at: number;
   message_count: number;
+  pinned?: boolean;
 }
 
 export interface ChatSessionDetail {

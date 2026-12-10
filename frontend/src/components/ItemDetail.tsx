@@ -38,7 +38,7 @@ export const ItemDetail: React.FC<ItemDetailProps> = ({
   if (notFound) {
     return (
       <div className="mx-auto max-w-xl px-5 py-24 text-center">
-        <h1 className="text-2xl font-semibold">Product not found</h1>
+        <h1 className="display text-[40px] md:text-[52px]">Product not found</h1>
         <p className="mt-2 text-muted">It may have been removed from the catalog.</p>
         <Link to="/app/discover" className="mt-6 inline-block text-brand font-medium hover:underline">Browse the catalog</Link>
       </div>
@@ -112,7 +112,7 @@ export const ItemDetail: React.FC<ItemDetailProps> = ({
 
             {/* Price & Rating */}
             <div className="flex items-center gap-4 text-sm text-muted pt-2 border-t border-line">
-              <div className="flex items-center gap-1.5 text-amber-700">
+              <div className="flex items-center gap-1.5 text-warning">
                 <Star className="w-4 h-4 fill-current" />
                 <span className="font-bold text-ink">{item.average_rating || 4.7}</span>
                 <span className="text-xs text-muted">({item.rating_number?.toLocaleString() || '150+'} ratings)</span>
@@ -157,7 +157,7 @@ export const ItemDetail: React.FC<ItemDetailProps> = ({
           {/* Limitations Notice */}
           {item.explanation?.limitations && (
             <div className="pt-2 border-t border-line/70 flex items-start gap-1.5 text-[11px] text-muted">
-              <span className="text-amber-700 font-bold shrink-0">Note:</span>
+              <span className="text-warning font-bold shrink-0">Note:</span>
               <span>{item.explanation.limitations}</span>
             </div>
           )}
@@ -206,7 +206,7 @@ export const ItemDetail: React.FC<ItemDetailProps> = ({
             </button>
             <button
               onClick={() => onFeedback(item.item_id, 'dislike')}
-              className="p-2 rounded-xl bg-rose-100 text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
+              className="p-2 rounded-xl bg-danger/10 text-danger hover:bg-danger/10 transition-colors cursor-pointer"
               title="Dislike"
             >
               <ThumbsDown className="w-4 h-4" />

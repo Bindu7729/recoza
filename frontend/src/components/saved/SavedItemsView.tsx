@@ -157,7 +157,7 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
         {/* Header Title */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-ink tracking-tight">
+            <h1 className="display text-[40px] md:text-[56px]">
               {activeTab === 'saved'
                 ? 'Your Saved Recommendations'
                 : activeTab === 'history'
@@ -256,7 +256,7 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
                           <button
                             type="button"
                             onClick={e => handleRemoveSaved(e, item)}
-                            className="p-1.5 rounded-lg text-muted hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                            className="p-1.5 rounded-lg text-muted hover:text-danger hover:bg-danger/5 transition-colors cursor-pointer"
                             title="Remove from saved"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -271,7 +271,7 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
                         {/* Store & Rating */}
                         <div className="flex items-center justify-between text-xs text-muted mb-3">
                           <span className="truncate max-w-[60%]">{item.store || 'Verified Catalog Store'}</span>
-                          <div className="flex items-center gap-1 text-amber-700 shrink-0">
+                          <div className="flex items-center gap-1 text-warning shrink-0">
                             <Star className="w-3.5 h-3.5 fill-current" />
                             <span className="font-bold text-ink">{item.average_rating || 4.8}</span>
                           </div>
@@ -342,7 +342,7 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
                       <button
                         type="button"
                         onClick={e => handleDeleteSession(e, sess.session_id)}
-                        className="p-2 rounded-xl text-faint hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                        className="p-2 rounded-xl text-faint hover:text-danger hover:bg-danger/5 transition-colors cursor-pointer"
                         title="Delete session"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -374,9 +374,9 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
                 <span className="text-[11px] text-brand uppercase tracking-wider block mb-1">Liked (+50% Boost)</span>
                 <span className="text-xl font-bold font-mono text-brand">{feedbackStats.liked}</span>
               </div>
-              <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200">
-                <span className="text-[11px] text-rose-700 uppercase tracking-wider block mb-1">Disliked (Filtered)</span>
-                <span className="text-xl font-bold font-mono text-rose-700">{feedbackStats.disliked}</span>
+              <div className="p-4 rounded-2xl bg-danger/5 border border-danger/30">
+                <span className="text-[11px] text-danger uppercase tracking-wider block mb-1">Disliked (Filtered)</span>
+                <span className="text-xl font-bold font-mono text-danger">{feedbackStats.disliked}</span>
               </div>
               <div className="p-4 rounded-2xl bg-brand-soft/70 border border-brand/30">
                 <span className="text-[11px] text-brand uppercase tracking-wider block mb-1">Recency Decay (α)</span>
@@ -414,7 +414,7 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
                           className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
                             isLike
                               ? 'bg-brand-soft text-brand border border-brand/30'
-                              : 'bg-rose-100 text-rose-700 border border-rose-200'
+                              : 'bg-danger/10 text-danger border border-danger/30'
                           }`}
                         >
                           {isLike ? <ThumbsUp className="w-5 h-5" /> : <ThumbsDown className="w-5 h-5" />}
@@ -426,13 +426,13 @@ export const SavedItemsView: React.FC<SavedItemsViewProps> = ({
                               className={`text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
                                 isLike
                                   ? 'bg-brand-soft text-brand border border-brand/30'
-                                  : 'bg-rose-100 text-rose-700 border border-rose-200'
+                                  : 'bg-danger/10 text-danger border border-danger/30'
                               }`}
                             >
                               {fb.type.toUpperCase()}
                             </span>
                             {fb.reason && (
-                              <span className="text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+                              <span className="text-[11px] font-medium text-warning bg-gold/10 border border-gold/50 px-2 py-0.5 rounded-full">
                                 Reason: {fb.reason.replace(/_/g, ' ')}
                               </span>
                             )}

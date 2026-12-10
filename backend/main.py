@@ -4,6 +4,7 @@ Personalized Recommendation & Conversational API powered by GraphRAG-MAR.
 """
 import os
 import re
+from functools import lru_cache
 import time
 from collections import defaultdict, deque
 import sys
@@ -857,6 +858,28 @@ def auth_config():
 
 # ----------------- PREFERENCES & ONBOARDING ENDPOINTS -----------------
 
+# Each interest on the Personalization page seeds memory with the most-reviewed toy whose title matches it,
+# so picking an interest moves ranking toward that part of the catalog graph.
+INTEREST_KEYWORDS = {
+    "Building & Construction Sets": r"lego|building (set|blocks?|kit)|construction|magna-?tiles|bricks?",
+    "Puzzles & Family Board Games": r"puzzle|board game|card game|family game|jigsaw",
+    "STEM & Learning Toys": r"stem|science|coding|robot|educational|learning",
+    "Arts & Creative Crafts": r"art|arts|craft|paint|drawing|crayon|marker|clay|bead",
+    "Pretend Play & Dolls": r"doll|pretend|play kitchen|dress[- ]up|action figure|plush",
+    "Vehicles & Action Playsets": r"car|cars|truck|vehicle|train|hot wheels|race track|remote control|rc",
+    "Outdoor & Active Play": r"outdoor|bubble|water gun|kite|trampoline|scooter|ball|sandbox|swing",
+}
+
+@lru_cache(maxsize=None)
+def interest_seed_item(interest: str) -> Optional[dict]:
+    pattern = INTEREST_KEYWORDS.get(interest)
+    if not pattern:
+        return None
+    rx = re.compile(pattern, re.I)
+    matches = [m for m in graph_engine.items_meta.values()
+               if m.get("category") == "Toys & Games" and rx.search(m.get("title", ""))]
+    return max(matches, key=lambda m: m.get("rating_number") or 0) if matches else None
+
 @app.get("/api/user/preferences")
 def get_user_preferences(user_id: str = Depends(require_user)):
     prefs = store.get_preferences(user_id)
@@ -877,13 +900,9 @@ def save_user_preferences(req: PreferencesUpdateRequest, user_id: str = Depends(
         memory = auth_store.get_or_create_memory(user_id)
 
         # Seed memory with community affinity, only for interests added just now (not on every save).
-        interests = [i for i in clean.get("interests", []) if i not in before]
-        if "Building & Construction Sets" in interests:
-            memory.add_interaction("B00NHQF65S", "LEGO Classic Baseplate")
-        if "Puzzles & Family Board Games" in interests:
-            memory.add_interaction("B09M7XZ33P", "Melissa & Doug Dinosaur Jigsaw")
-        if "STEM & Learning Toys" in interests:
-            memory.add_interaction("B07BMH5L8B", "Dr. Fox STEM Kit")
+        for interest in clean.get("interests", []):
+            if interest not in before and (seed := interest_seed_item(interest)):
+                memory.add_interaction(seed["parent_asin"], seed.get("title", ""))
         persist_memory(user_id)
 
         return {
@@ -944,6 +963,20 @@ def save_chat_session(req: SaveSessionRequest, user_id: str = Depends(require_us
         messages=req.messages
     )
     return {"success": True, "session": session}
+
+class UpdateSessionRequest(BaseModel):
+    title: Optional[str] = None
+    pinned: Optional[bool] = None
+
+@app.patch("/api/chat/sessions/{session_id}")
+def update_chat_session(session_id: str, req: UpdateSessionRequest, user_id: str = Depends(require_user)):
+    title = req.title.strip()[:80] if req.title is not None else None
+    if title == "":
+        raise HTTPException(status_code=400, detail="A chat name can't be empty.")
+    session = store.update_chat_session(user_id, session_id, title=title, pinned=req.pinned)
+    if not session:
+        raise HTTPException(status_code=404, detail="Chat session not found.")
+    return {"success": True, "title": session["title"], "pinned": bool(session.get("pinned"))}
 
 @app.delete("/api/chat/sessions/{session_id}")
 def delete_chat_session(session_id: str, user_id: str = Depends(require_user)):

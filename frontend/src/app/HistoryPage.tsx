@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { PageHeader } from './PageHeader'
 import { Link, useNavigate, useParams } from 'react-router'
-import { ArrowLeft, Globe, MessageSquare, Search, Trash2 } from 'lucide-react'
-import { deleteChatSession, fetchChatSession, fetchChatSessions } from '../api'
+import { ArrowLeft, Globe, MessageSquare, MoreHorizontal, Pencil, Pin, PinOff, Search, Trash2 } from 'lucide-react'
+import { deleteChatSession, fetchChatSession, fetchChatSessions, updateChatSession } from '../api'
 import type { ChatSessionDetail, ChatSessionSummary } from '../types'
 import { WebResults } from '../components/dashboard/WebResults'
 import { useAuth } from './auth'
-import { useShell } from './AppShell'
+import { MenuDivider, MenuItem, Popover, useDismiss } from './menu'
 import { ConfirmDialog } from './settings/ui'
 
 const when = (ts: number) => {
@@ -13,10 +14,72 @@ const when = (ts: number) => {
   return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
+/** One conversation in the list, with a ⋯ menu to rename, pin or delete it. */
+function ChatRow({ chat, active, onRename, onTogglePin, onDelete }: {
+  chat: ChatSessionSummary; active: boolean
+  onRename: (title: string) => Promise<void>; onTogglePin: () => void; onDelete: () => void
+}) {
+  const [menu, setMenu] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(chat.title)
+  const closeMenu = useCallback(() => setMenu(false), [])
+  const ref = useDismiss<HTMLLIElement>(menu, closeMenu)
+
+  const commit = async () => {
+    const title = draft.trim()
+    setEditing(false)
+    if (title && title !== chat.title) await onRename(title).catch(() => setDraft(chat.title))
+    else setDraft(chat.title)
+  }
+
+  if (editing) {
+    return (
+      <li>
+        <input
+          autoFocus value={draft} maxLength={80} aria-label="Conversation name"
+          onChange={e => setDraft(e.target.value)} onBlur={commit}
+          onKeyDown={e => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+            if (e.key === 'Escape') { setDraft(chat.title); setEditing(false) }
+          }}
+          className="w-full rounded-xl border-2 border-accent bg-surface px-4 py-3.5 text-[15px] font-semibold outline-none"
+        />
+      </li>
+    )
+  }
+
+  return (
+    <li ref={ref} className="group relative">
+      <Link to={`/app/history/${chat.session_id}`} aria-current={active ? 'page' : undefined}
+        className={`relative block rounded-xl border-[1.5px] px-4 py-3.5 pr-12 transition-colors duration-150 ${
+          active ? 'border-ink bg-surface shadow-[3px_4px_0_var(--hard)]' : 'border-line bg-surface hover:border-ink/50'}`}>
+        {active && <span className="absolute inset-y-3 left-0 w-1 rounded-full bg-accent" aria-hidden />}
+        <span className="flex items-center gap-1.5">
+          {chat.pinned && <Pin className="size-3.5 shrink-0 text-accent" aria-label="Pinned" />}
+          <span className="truncate text-[15px] font-semibold">{chat.title}</span>
+        </span>
+        <span className="mt-0.5 block text-[12.5px] text-faint">{when(chat.updated_at)} · {chat.message_count} messages</span>
+      </Link>
+      <button
+        type="button" onClick={() => setMenu(m => !m)} aria-haspopup="menu" aria-expanded={menu} aria-label={`Options for ${chat.title}`}
+        className={`absolute right-2.5 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-muted transition-[opacity,background-color] duration-150 hover:bg-surface-muted hover:text-ink cursor-pointer focus-visible:opacity-100 ${
+          menu ? 'bg-surface-muted opacity-100' : 'opacity-0 group-hover:opacity-100 max-lg:opacity-100'}`}
+      >
+        <MoreHorizontal className="size-4" />
+      </button>
+      <Popover open={menu} className="right-0 top-full mt-1 origin-top-right">
+        <MenuItem icon={Pencil} onClick={() => { setMenu(false); setDraft(chat.title); setEditing(true) }}>Rename</MenuItem>
+        <MenuItem icon={chat.pinned ? PinOff : Pin} onClick={() => { setMenu(false); onTogglePin() }}>{chat.pinned ? 'Unpin' : 'Pin to top'}</MenuItem>
+        <MenuDivider />
+        <MenuItem icon={Trash2} danger onClick={() => { setMenu(false); onDelete() }}>Delete</MenuItem>
+      </Popover>
+    </li>
+  )
+}
+
 /** /app/history and /app/history/:sessionId: every saved conversation, readable in full, with links. */
 export function HistoryPage() {
   const { user } = useAuth()
-  const shell = useShell()
   const { sessionId } = useParams()
   const navigate = useNavigate()
   const [sessions, setSessions] = useState<ChatSessionSummary[] | null>(null)
@@ -36,26 +99,40 @@ export function HistoryPage() {
 
   const deleteSession = async (id: string) => {
     await deleteChatSession(user.user_id, id)
-    shell.refreshSessions()
     load()
     if (id === sessionId) navigate('/app/history')
   }
+  const renameSession = async (id: string, title: string) => {
+    const r = await updateChatSession(id, { title })
+    setSessions(list => list && list.map(x => x.session_id === id ? { ...x, title: r.title } : x))
+    setDetail(d => d && d.session_id === id ? { ...d, title: r.title } : d)
+  }
+  const togglePin = async (chat: ChatSessionSummary) => {
+    await updateChatSession(chat.session_id, { pinned: !chat.pinned }).catch(() => {})
+    load() // the server orders the list: pinned first, then newest
+  }
+  const row = (s: ChatSessionSummary) => (
+    <ChatRow key={s.session_id} chat={s} active={s.session_id === sessionId}
+      onRename={title => renameSession(s.session_id, title)} onTogglePin={() => togglePin(s)} onDelete={() => setPendingDelete(s)} />
+  )
+  const pinned = visible.filter(s => s.pinned)
+  const rest = visible.filter(s => !s.pinned)
+  const groupLabel = (text: string) => <p className="eyebrow px-1 pb-2 pt-1">{text}</p>
 
   return (
-    <div className="mx-auto max-w-6xl px-5 sm:px-8 py-8">
-      <header className="mb-6">
-        <h1 className="text-2xl font-semibold">History</h1>
-        <p className="mt-1 text-muted">Every conversation is saved on the server as it happens, including web results and their links.</p>
-      </header>
+    <div className="mx-auto max-w-6xl px-4 md:px-8 pt-6 pb-12 md:pt-10">
+      <PageHeader eyebrow="Your conversations" title="History">
+        Every conversation is saved on the server as it happens, including web results and their links.
+      </PageHeader>
 
       <div className="grid gap-6 lg:grid-cols-[20rem_1fr]">
         {/* List (hidden on small screens while reading a transcript) */}
         <section className={`${sessionId ? 'hidden lg:block' : ''}`} aria-label="Conversations">
-          <label className="relative block mb-3">
+          <label className="relative block mb-4">
             <span className="sr-only">Search conversations</span>
             <Search className="size-4 text-faint absolute left-3 top-1/2 -translate-y-1/2" aria-hidden />
             <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search conversations"
-              className="w-full rounded-lg border border-line bg-surface pl-9 pr-3 py-2 text-sm placeholder:text-faint focus:outline-2 focus:outline-brand" />
+              className="w-full rounded-xl border-[1.5px] border-line bg-surface pl-9 pr-3 py-2.5 text-[14px] outline-none transition-colors placeholder:text-faint hover:border-ink/40 focus:border-ink" />
           </label>
           {sessions === null ? (
             <div className="space-y-2" aria-busy="true">{[0, 1, 2].map(i => <div key={i} className="h-16 rounded-lg bg-surface-muted animate-pulse" />)}</div>
@@ -65,21 +142,10 @@ export function HistoryPage() {
               {!sessions.length && <Link to="/app/chat" className="text-brand font-medium hover:underline">Start one</Link>}
             </p>
           ) : (
-            <ul className="space-y-1.5">
-              {visible.map(s => (
-                <li key={s.session_id} className="group relative">
-                  <Link to={`/app/history/${s.session_id}`}
-                    className={`block rounded-lg border px-3 py-2.5 pr-9 transition-colors ${s.session_id === sessionId ? 'border-brand/40 bg-brand-soft/60' : 'border-line bg-surface hover:bg-surface-muted/60'}`}>
-                    <span className="block truncate text-sm font-medium">{s.title}</span>
-                    <span className="block text-xs text-faint">{when(s.updated_at)} · {s.message_count} messages</span>
-                  </Link>
-                  <button onClick={() => setPendingDelete(s)} aria-label={`Delete ${s.title}`}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-faint opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-rose-700 cursor-pointer">
-                    <Trash2 className="size-4" />
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <div className="space-y-5">
+              {pinned.length > 0 && <div>{groupLabel('Pinned')}<ul className="space-y-2.5">{pinned.map(row)}</ul></div>}
+              {rest.length > 0 && <div>{pinned.length > 0 && groupLabel('Recent')}<ul className="space-y-2.5">{rest.map(row)}</ul></div>}
+            </div>
           )}
         </section>
 
