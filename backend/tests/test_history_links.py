@@ -11,6 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import _isolated_store  # noqa: F401,E402
 import main  # noqa: E402
 from storage import PersistentStore  # noqa: E402
 from engine import link_check  # noqa: E402

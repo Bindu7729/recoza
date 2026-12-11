@@ -28,6 +28,7 @@ from engine.ranking import RecommenderRanker
 from engine.explainer import RecommendationExplainer
 from engine.conversational_agent import ConversationalAgent
 from engine.memory import UserMemory
+import _isolated_store  # noqa: F401,E402
 from storage import PersistentStore
 
 class TestRecozaEndToEnd(unittest.TestCase):

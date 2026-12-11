@@ -100,7 +100,7 @@ Recoza/
 │   │   ├── toys_interactions.csv          # 63k+ customer interaction edges
 │   │   ├── toys_metadata.json              # Catalog metadata for 2,399 items
 │   │   ├── graph_communities_train.json    # 14 Louvain community mappings
-│   │   └── user_store.json                 # Persistent users, prefs, sessions, saved items
+│   │   └── user_store.json                 # Created on first start (git-ignored): users, prefs, sessions, saved items
 │   ├── engine/
 │   │   ├── graph_engine.py                 # NetworkX topological traversal & clusters
 │   │   ├── memory.py                       # Dynamic user preference vector (decay α = 0.85)

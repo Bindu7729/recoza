@@ -47,3 +47,6 @@ Thumbs.db
 
 # Design inspector output
 .taste-skill/
+
+# Runtime user data (accounts, chats, memory): created on first start, never commit
+backend/data/user_store.json

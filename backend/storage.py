@@ -11,7 +11,9 @@ import secrets
 import uuid
 from typing import Optional, List, Dict, Any
 
-STORAGE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "user_store.json")
+# RECOZA_STORE_PATH lets tests (and deployments) keep user data somewhere other than the repo checkout.
+STORAGE_PATH = os.environ.get("RECOZA_STORE_PATH") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "data", "user_store.json")
 
 PREFERENCE_DEFAULTS = {
     "interests": [],

@@ -9,6 +9,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import _isolated_store  # noqa: F401,E402
 import main  # loads engines and the real store; tests below only read from it
 from engine.memory import UserMemory
 
