@@ -85,8 +85,8 @@ export function AppShell() {
     <MotionConfig reducedMotion="user">
       <div className="h-dvh flex text-ink overflow-hidden">
         <aside
-          className={`fixed inset-y-0 left-0 z-40 flex h-dvh w-72 flex-col border-r-[2.4px] border-ink bg-app transition-[transform,width] duration-[250ms] ease-out md:static md:translate-x-0 ${
-            collapsed ? 'md:w-[84px]' : ''} ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}`}
+          className={`fixed inset-y-0 left-0 z-40 flex h-dvh w-[260px] flex-col border-r border-line bg-app transition-[transform,width] duration-[250ms] ease-out md:static md:translate-x-0 ${
+            collapsed ? 'md:w-[76px]' : ''} ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}`}
           aria-label="App navigation"
         >
           {/* Brand + collapse */}
@@ -108,35 +108,30 @@ export function AppShell() {
           <div className={`shrink-0 px-4 pt-2 pb-5 ${collapsed ? 'md:flex md:justify-center md:px-0' : ''}`}>
             <Link
               to="/app/chat" title={`New chat (${NEW_CHAT_KEYS})`} aria-keyshortcuts={isMac ? 'Meta+Shift+O' : 'Control+Shift+O'}
-              className={`group relative flex h-12 items-center justify-center gap-2.5 rounded-xl border-[2.4px] border-ink bg-accent text-paper shadow-[3px_4px_0_var(--hard)] transition-[transform,box-shadow] duration-150 hover:-translate-x-px hover:-translate-y-px hover:shadow-[4px_5px_0_var(--hard)] active:translate-x-0.5 active:translate-y-0.5 active:shadow-[1px_1px_0_var(--hard)] ${
-                collapsed ? 'md:size-12' : 'w-full'}`}
+              className={`btn-ink group relative flex h-11 items-center justify-center gap-2 rounded-lg bg-accent text-paper ${
+                collapsed ? 'md:size-11' : 'w-full'}`}
             >
-              <Plus className="size-5 shrink-0 transition-transform duration-200 group-hover:rotate-90" strokeWidth={2.5} aria-hidden />
-              <span className={`label-cond text-[18px] leading-none ${hide}`}>New chat</span>
+              <Plus className="size-[18px] shrink-0 transition-transform duration-200 group-hover:rotate-90" strokeWidth={2.5} aria-hidden />
+              <span className={`text-[14px] font-semibold ${hide}`}>New chat</span>
               <RailTip show={collapsed}>New chat</RailTip>
             </Link>
           </div>
 
           <p className={`eyebrow px-7 pb-2 ${hide}`}>Menu</p>
           {/* Main navigation */}
-          <nav className={`min-h-0 flex-1 space-y-1.5 overflow-y-auto px-4 pb-4 ${collapsed ? 'md:px-3' : ''}`} aria-label="Main">
+          <nav className={`min-h-0 flex-1 space-y-1 overflow-y-auto px-4 pb-4 ${collapsed ? 'md:px-3' : ''}`} aria-label="Main">
             {NAV.map(({ to, label, icon: Icon }) => (
               <NavLink
                 key={to} to={to} end={to !== '/app/chat' && to !== '/app/history'} aria-label={collapsed ? label : undefined}
                 className={({ isActive }) =>
-                  `group relative flex h-12 items-center gap-3.5 rounded-xl px-4 transition-colors duration-150 ${
-                    isActive ? 'bg-surface-muted text-ink' : 'text-muted hover:bg-surface-muted/60 hover:text-ink'
+                  `group relative flex h-11 items-center gap-3 rounded-lg border px-3 transition-colors duration-150 ${
+                    isActive ? 'border-line bg-surface-muted font-semibold text-ink' : 'border-transparent font-medium text-muted hover:bg-surface-muted/60 hover:text-ink'
                   } ${collapsed ? 'md:justify-center md:px-0' : ''}`}
               >
                 {({ isActive }) => (
                   <>
-                    {isActive && (
-                      // One indicator that slides between items instead of a block that jumps.
-                      <motion.span layoutId="nav-active" transition={{ duration: 0.2, ease: 'easeOut' }}
-                        className="absolute inset-y-2.5 left-0 w-1 rounded-full bg-accent" aria-hidden />
-                    )}
                     <Icon className={`size-5 shrink-0 transition-colors duration-150 ${isActive ? 'text-accent' : 'group-hover:text-accent'}`} aria-hidden />
-                    <span className={`label-cond flex-1 text-[17px] ${hide}`}>{label}</span>
+                    <span className={`flex-1 text-[14px] ${hide}`}>{label}</span>
                     {to === '/app/discover' && catalogSize !== null && (
                       <span className={`rounded-full bg-surface-muted px-2 py-0.5 font-mono text-[11px] text-faint group-hover:bg-paper ${hide}`}>{catalogSize.toLocaleString()}</span>
                     )}
@@ -151,7 +146,7 @@ export function AppShell() {
           </nav>
 
           {/* Account */}
-          <div ref={profileRef} className={`relative shrink-0 border-t-[1.5px] border-line p-3 ${collapsed ? 'md:flex md:justify-center' : ''}`}>
+          <div ref={profileRef} className={`relative shrink-0 border-t border-line p-3 ${collapsed ? 'md:flex md:justify-center' : ''}`}>
             <button
               type="button" onClick={() => setProfileOpen(o => !o)} aria-haspopup="menu" aria-expanded={profileOpen}
               aria-label={`Account menu for ${user.name || user.email}`}
@@ -194,7 +189,7 @@ export function AppShell() {
 
         <main className="flex-1 min-w-0 overflow-y-auto">
           {!location.pathname.startsWith('/app/chat') && (
-            <div className="md:hidden sticky top-0 z-20 h-14 px-4 flex items-center gap-3 border-b-[2.4px] border-ink bg-app/95 backdrop-blur-sm">
+            <div className="md:hidden sticky top-0 z-20 h-14 px-4 flex items-center gap-3 border-b border-line bg-app/95 backdrop-blur-sm">
               <button onClick={() => setMobileOpen(true)} className="p-1.5 -ml-1.5 text-ink cursor-pointer" aria-label="Open navigation">
                 <Menu className="size-5" />
               </button>

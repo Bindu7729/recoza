@@ -5,29 +5,20 @@ import { buttonClass } from '../../landing/motion'
 import {
   Send,
   Plus,
-  Bookmark,
-  Settings,
   Sparkles,
-  Star,
-  ThumbsUp,
-  ThumbsDown,
-  ChevronRight,
-  ShieldCheck,
-  GitFork,
-  Layers,
   Menu,
   X,
   Check,
-  ArrowRight,
   Laptop,
   Film,
   Camera,
   Dices,
   ArrowUpRight,
-  ShoppingBag,
   Copy,
   RotateCcw,
-  Square
+  Square,
+  ArrowLeft,
+  GitCompareArrows
 } from 'lucide-react'
 import {
   UserProfile,
@@ -45,10 +36,11 @@ import {
 } from '../../api'
 import type { ChatConstraints } from '../../types'
 import { WebResults } from './WebResults'
-import { primaryShopLink } from '../WhereToBuy'
 import { ProductImage } from '../../landing/kit'
 import { ProductPlaceholder } from '../ProductPlaceholder'
 import { toast, toastError } from '../../app/toast'
+import { ProductCard } from './ProductCard'
+import { CompareView } from './CompareView'
 
 interface DashboardProps {
   user: UserProfile
@@ -87,23 +79,6 @@ export const STARTERS = [
   { icon: Camera, label: 'A gift idea', prompt: 'Recommend a useful gift for someone who loves photography' },
   { icon: Dices, label: 'Game night', prompt: 'Cooperative family board games & tabletop strategy' },
 ]
-
-/** Small square icon button for the quick reactions on a product card. */
-function IconAction({ label, onClick, active, danger, children }: {
-  label: string; onClick: () => void; active?: boolean; danger?: boolean; children: React.ReactNode
-}) {
-  const on = danger ? 'bg-danger text-paper border-ink' : 'bg-ink text-paper border-ink'
-  return (
-    <button
-      type="button" onClick={onClick} aria-label={label} title={label} aria-pressed={active}
-      className={`grid place-items-center size-8 rounded-lg border-[1.5px] transition-colors cursor-pointer ${
-        active ? on : `border-line bg-app text-muted hover:border-ink ${danger ? 'hover:text-danger' : 'hover:text-ink'}`
-      }`}
-    >
-      {children}
-    </button>
-  )
-}
 
 export const Dashboard: React.FC<DashboardProps> = ({
   user,
@@ -144,6 +119,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [dislikeModalItem, setDislikeModalItem] = useState<Item | null>(null)
   const [dislikeReason, setDislikeReason] = useState<string>('outside_budget')
   const [dislikeNote, setDislikeNote] = useState<string>('')
+
+  // Picks chosen for the side-by-side comparison (max 3), and whether it is on screen.
+  const [compareIds, setCompareIds] = useState<string[]>([])
+  const [comparing, setComparing] = useState(false)
+  useEffect(() => { setCompareIds([]); setComparing(false) }, [currentSessionId])
 
   // 1. Load initial sessions, saved items, and preferences
   useEffect(() => {
@@ -459,6 +439,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
   // Constraint chips come from the most recent assistant turn that reported constraints.
   const latestConstraints = [...messages].reverse().find(m => m.sender === 'assistant' && m.constraints)?.constraints
   const activeChips = chipsFrom(latestConstraints)
+  const lastAssistant = [...messages].reverse().find(m => m.sender === 'assistant' && m.id !== 'welcome')
+  const followUps = !loading && !lastAssistant?.streaming ? lastAssistant?.suggested_replies ?? [] : []
 
   // Display settings (Settings → AI & recommendations / Appearance)
   const compact = user.preferences?.card_density === 'compact'
@@ -467,266 +449,220 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const isFresh = !loading && messages.length === 1 && messages[0].id === 'welcome'
   const firstName = (user.name || 'there').split(' ')[0]
 
+  // Compare: up to 3 picks from this chat, shown side by side in place of the feed.
+  const byId = new Map(messages.flatMap(m => m.items ?? []).map(it => [it.item_id, it]))
+  const compareItems = compareIds.map(id => byId.get(id)).filter((it): it is Item => !!it)
+  const toggleCompare = (item: Item) => setCompareIds(ids =>
+    ids.includes(item.item_id) ? ids.filter(x => x !== item.item_id) : ids.length >= 3 ? ids : [...ids, item.item_id])
+  const showCompare = comparing && compareItems.length >= 2
+  // Open the comparison at its top; going back returns to the latest answer.
+  const feedRef = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (showCompare) feedRef.current?.scrollTo({ top: 0 }); else scrollToBottom() }, [showCompare])
+
+  /** Rank badges besides #1: the cheapest and the best-rated of the rest, when the data says so. */
+  const badgesFor = (items: Item[]) => {
+    const rest = items.slice(1)
+    const priced = rest.filter(it => it.price != null)
+    const value = priced.length && items.filter(it => it.price != null).length >= 2
+      ? priced.reduce((a, b) => (b.price! < a.price! ? b : a)).item_id : null
+    const rated = rest.filter(it => it.average_rating && it.item_id !== value)
+    const best = rated.length ? rated.reduce((a, b) => (b.average_rating! > a.average_rating! ? b : a)).item_id : null
+    return (id: string) => (id === value ? 'Best value' : id === best ? 'Highest rated' : undefined)
+  }
+
+  // The composer grows with its text, up to about six lines.
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`
+  }, [input])
+
+  const send = (text?: string) => { setComparing(false); handleSend(text) }
+  const provenance = showCompare ? 'Side by side, from this chat'
+    : lastAssistant?.mode === 'web' ? 'Answered from a web search' : 'Grounded in the Recoza catalog graph'
 
   return (
     <div className="h-full w-full text-ink flex overflow-hidden relative">
 
       <main className="flex-1 flex flex-col h-full overflow-hidden relative z-10">
         {/* Header: what this chat is, and a way to start another */}
-        <header className="h-16 shrink-0 border-b-[1.5px] border-line bg-app/95 backdrop-blur-sm px-4 sm:px-6 flex items-center gap-3">
+        <header className="shrink-0 border-b border-line bg-surface px-4 py-3 sm:px-6 flex items-center gap-3">
           <button onClick={onOpenMobileNav} className="md:hidden -ml-1.5 p-1.5 rounded-lg text-ink cursor-pointer" aria-label="Open navigation">
             <Menu className="w-5 h-5" />
           </button>
           <div className="min-w-0 flex-1">
-            <h2 className="display truncate text-[20px] sm:text-[24px] leading-none">{sessionTitle}</h2>
-            <div className="mt-1 flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-stamp">
-              <span className="relative flex w-1.5 h-1.5" aria-hidden>
-                <span className="absolute inset-0 rounded-full bg-stamp animate-ping opacity-60" />
-                <span className="relative w-1.5 h-1.5 rounded-full bg-stamp" />
-              </span>
-              <span className="truncate">Grounded in the Recoza catalog graph</span>
-            </div>
+            <h2 className="display truncate text-[22px] sm:text-[24px] leading-none">
+              {showCompare ? `Comparing ${compareItems.length} picks` : sessionTitle}
+            </h2>
+            <p className="mt-1.5 flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.08em] text-muted">
+              <span className="size-2 shrink-0 rounded-full bg-accent" aria-hidden />
+              <span className="truncate">{provenance}</span>
+            </p>
           </div>
-          <button onClick={onNewChat} className={`shrink-0 ${buttonClass('secondary', 'sm')}`} aria-label="New chat">
-            <Plus className="w-3.5 h-3.5" />
-            <span className="max-sm:hidden">New chat</span>
-          </button>
+          {showCompare ? (
+            <button onClick={() => setComparing(false)} className="btn-ink shrink-0 flex h-10 items-center gap-1.5 rounded-lg bg-surface px-3.5 text-[14px] font-semibold cursor-pointer">
+              <ArrowLeft className="size-4" aria-hidden /> Back to chat
+            </button>
+          ) : !isFresh && (
+            <button onClick={onNewChat} className="btn-ink shrink-0 flex h-10 items-center gap-1.5 rounded-lg bg-surface px-3.5 text-[14px] font-semibold cursor-pointer md:hidden lg:flex" aria-label="New chat">
+              <Plus className="size-4" aria-hidden /> <span className="max-sm:hidden">New chat</span>
+            </button>
+          )}
         </header>
 
         {/* Feed */}
-        <div className="flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-4xl px-4 sm:px-6 py-6 sm:py-8 space-y-8">
-            {isFresh ? (
+        <div ref={feedRef} className="flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-[960px] px-4 sm:px-8 py-6 space-y-6">
+            {showCompare ? (
+              <CompareView
+                items={compareItems} savedIds={savedItemIds}
+                onSave={handleToggleSave} onOpen={onOpenItemDetail}
+                onRemove={it => { toggleCompare(it); if (compareItems.length <= 2) setComparing(false) }}
+              />
+            ) : isFresh ? (
               // A new chat: a starting point instead of an empty feed with a lone greeting.
-              <section aria-labelledby="starter-title" className="pt-4 sm:pt-10">
+              <section aria-labelledby="starter-title" className="pt-[6vh]">
                 <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="eyebrow">Assistant</motion.p>
                 <motion.h1
                   id="starter-title" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }}
-                  className="display mt-2 text-[40px] sm:text-[56px] leading-[0.95]"
+                  className="display mt-3 text-[40px] sm:text-[56px] leading-[0.95]"
                 >
                   What are you <span className="hl">looking for</span>, {firstName}?
                 </motion.h1>
                 <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.12 }} className="mt-4 max-w-xl text-[15px] text-muted leading-relaxed">
                   Say what it's for, who it's for and what you'll spend. Every pick comes from the catalog graph, with the reason it was chosen.
                 </motion.p>
-                <ul className="mt-8 grid gap-3 sm:grid-cols-2">
+                <ul className="mt-8 grid gap-4 md:grid-cols-2">
                   {STARTERS.map(({ icon: Icon, label, prompt }, i) => (
                     <motion.li key={label} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.18 + i * 0.06 }}>
                       <button
-                        type="button" onClick={() => handleSend(prompt)}
-                        className="brut brut-hover group w-full h-full rounded-2xl bg-surface p-4 text-left flex items-start gap-3 cursor-pointer transition-[transform,box-shadow]"
+                        type="button" onClick={() => send(prompt)}
+                        className="card-ink card-ink-hover group w-full h-full rounded-xl bg-surface p-5 text-left flex items-start gap-4 cursor-pointer"
                       >
-                        <span className="grid place-items-center size-10 shrink-0 rounded-xl border-2 border-ink bg-accent text-paper">
+                        <span className="grid place-items-center size-10 shrink-0 rounded-lg border-[1.5px] border-ink bg-accent text-paper">
                           <Icon className="size-[18px]" aria-hidden />
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span className="label-cond block text-[17px]">{label}</span>
-                          <span className="block text-[13px] text-muted leading-snug">{prompt}</span>
+                          <span className="block text-[15px] font-semibold">{label}</span>
+                          <span className="mt-1 block text-[13px] text-muted leading-snug">{prompt}</span>
                         </span>
-                        <ArrowUpRight className="size-4 shrink-0 text-faint transition-colors group-hover:text-accent" aria-hidden />
+                        <ArrowUpRight className="size-[18px] shrink-0 text-faint transition-colors group-hover:text-accent" aria-hidden />
                       </button>
                     </motion.li>
                   ))}
                 </ul>
               </section>
             ) : messages.map(msg => {
-              const isUser = msg.sender === 'user'
-              return (
-                <motion.div
-                  key={msg.id}
+              const time = new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+              const copyBtn = !msg.streaming && msg.text && msg.id !== 'welcome' && (
+                <button type="button" onClick={() => copy(msg)} aria-label="Copy message" title="Copy"
+                  className="grid size-7 place-items-center rounded-md text-faint transition-colors hover:bg-surface-muted hover:text-ink cursor-pointer">
+                  {copiedId === msg.id ? <Check className="w-3.5 h-3.5 text-stamp" /> : <Copy className="w-3.5 h-3.5" />}
+                </button>
+              )
+
+              if (msg.sender === 'user') return (
+                <motion.section key={msg.id} aria-label="Your message"
                   initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: 'easeOut' }}
-                  className={`flex gap-3 sm:gap-4 ${isUser ? 'justify-end' : 'justify-start'}`}
-                >
-                  {!isUser && (
-                    <div className="w-9 h-9 rounded-full bg-accent border-2 border-ink flex items-center justify-center shrink-0 text-paper mt-1" aria-hidden>
-                      <Sparkles className="w-4 h-4" />
+                  className="flex justify-end">
+                  <div className="card-ink max-w-[680px] rounded-xl bg-surface px-4 py-3.5">
+                    <div className="mb-1 flex items-center justify-between gap-4">
+                      <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-accent-ink">You</span>
+                      <span className="flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.08em] text-faint">
+                        <time>{time}</time>{copyBtn}
+                      </span>
                     </div>
-                  )}
+                    <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{msg.text}</p>
+                  </div>
+                </motion.section>
+              )
 
-                  <div className={`min-w-0 space-y-3 ${isUser ? 'max-w-[85%] sm:max-w-xl text-right' : 'flex-1'}`}>
-                    <div
-                      hidden={!isUser && !!msg.streaming && !msg.text}
-                      className={`inline-block max-w-full px-4 py-3 sm:px-5 rounded-2xl text-[14px] sm:text-[15px] leading-relaxed text-left ${
-                        isUser ? 'bg-ink text-paper rounded-tr-md' : 'bg-surface text-ink border-[1.5px] border-line rounded-tl-md'
-                      }`}
-                    >
-                      <p className="whitespace-pre-wrap">{msg.text.replace(/\*\*/g, '')}</p>
-                    </div>
-
-                    {!isUser && msg.web_results && msg.web_results.length > 0 && (
-                      <WebResults results={msg.web_results} sources={msg.web_sources} verify={!msg.streaming} />
-                    )}
-
-                    {/* Recommendations */}
-                    {!isUser && msg.items && msg.items.length > 0 && (
-                      <div className="pt-1">
-                        <p className="eyebrow mb-3 flex items-center gap-1.5">
-                          <ShieldCheck className="w-3.5 h-3.5 text-stamp" aria-hidden />
-                          Graph-verified picks · {msg.items.length}
-                        </p>
-                        <div className={`grid gap-4 ${compact ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'}`}>
-                          {msg.items.map((item, i) => {
-                            const isSaved = savedItemIds.has(item.item_id)
-                            const userFb = feedbackGiven[item.item_id]
-                            // The server sends "Price unavailable" as price_formatted; only a real price counts.
-                            const price = item.price != null ? (item.price_formatted || `$${item.price.toFixed(2)}`) : null
-                            return (
-                              <motion.article
-                                key={item.item_id}
-                                initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06, duration: 0.25 }}
-                                className="brut brut-hover group rounded-2xl bg-surface overflow-hidden flex flex-col transition-[transform,box-shadow]"
-                              >
-                                {!compact && (
-                                  <button type="button" onClick={() => onOpenItemDetail(item)} className="relative h-44 shrink-0 overflow-hidden bg-card-2 border-b-[2.4px] border-ink flex items-center justify-center cursor-pointer" aria-label={`Open ${item.title}`}>
-                                    <ProductImage
-                                      src={item.image_url} alt=""
-                                      className="h-full w-full object-contain p-3 transition-transform duration-300 group-hover:scale-105"
-                                      fallback={<ProductPlaceholder item={item} />}
-                                    />
-                                    {i === 0 && msg.items!.length > 1 && (
-                                      <span className="label-cond absolute top-2.5 right-2.5 rounded-full border-[1.5px] border-ink bg-gold px-2.5 py-0.5 text-[13px] text-ink">
-                                        Top pick
-                                      </span>
-                                    )}
-                                  </button>
-                                )}
-
-                                <div className="flex flex-1 flex-col p-4">
-                                  <span className="eyebrow truncate">{item.category}</span>
-                                  <h4 className="mt-1.5 text-[15px] font-semibold leading-snug line-clamp-2">
-                                    <button type="button" onClick={() => onOpenItemDetail(item)} className="text-left hover:text-accent-ink cursor-pointer">{item.title}</button>
-                                  </h4>
-                                  <div className="mt-1.5 flex items-center gap-2 text-[12px] text-muted">
-                                    <span className="truncate">{item.store || 'Store not listed'}</span>
-                                    {item.average_rating ? (
-                                      <span className="ml-auto flex shrink-0 items-center gap-1">
-                                        <Star className="w-3.5 h-3.5 fill-gold text-gold" aria-hidden />
-                                        <span className="font-semibold text-ink">{item.average_rating}</span>
-                                        {item.rating_number ? <span className="text-faint">({item.rating_number.toLocaleString()})</span> : null}
-                                      </span>
-                                    ) : null}
-                                  </div>
-                                  <p className={`mt-3 ${price ? 'display text-[26px] leading-none text-accent-ink' : 'text-[13px] italic text-faint'}`}>
-                                    {price || 'Price unavailable'}
-                                  </p>
-
-                                  {showExplanations && item.explanation?.primary_reason && (
-                                    <div className="mt-3 rounded-xl border-[1.5px] border-line bg-app px-3 py-2 text-[12.5px] leading-snug text-muted">
-                                      <p className="line-clamp-3"><span className="font-semibold text-stamp">Why: </span>{item.explanation.primary_reason}</p>
-                                    </div>
-                                  )}
-
-                                  {/* One row of actions: read more on the left, quick reactions on the right */}
-                                  <div className="mt-auto pt-4 flex items-center gap-1.5">
-                                    <button type="button" onClick={() => onOpenItemDetail(item)} className="label-cond mr-auto flex items-center gap-0.5 text-[15px] text-accent-ink hover:text-ink cursor-pointer">
-                                      Why this? <ChevronRight className="w-4 h-4" aria-hidden />
-                                    </button>
-                                    {(() => {
-                                      const shop = primaryShopLink(item.title, item.item_id)
-                                      return (
-                                        <a href={shop.url} target="_blank" rel="noopener noreferrer nofollow"
-                                          aria-label={shop.exact ? `Buy on ${shop.label}` : `Search ${shop.label} for this`} title={shop.exact ? `Open the ${shop.label}` : `Search ${shop.label}`}
-                                          className="grid size-8 place-items-center rounded-lg border-[1.5px] border-line bg-app text-muted transition-colors hover:border-ink hover:text-ink">
-                                          <ShoppingBag className="w-3.5 h-3.5" />
-                                        </a>
-                                      )
-                                    })()}
-                                    <IconAction label="Show similar" onClick={() => handleSend(`Show me items similar to "${item.title}"`)}><GitFork className="w-3.5 h-3.5" /></IconAction>
-                                    <IconAction label={isSaved ? 'Remove from saved' : 'Save'} active={isSaved} onClick={() => handleToggleSave(item)}>
-                                      <Bookmark className={`w-3.5 h-3.5 ${isSaved ? 'fill-current' : ''}`} />
-                                    </IconAction>
-                                    <IconAction label="Good pick" active={userFb === 'like'} onClick={() => handleFeedback(item, 'like')}><ThumbsUp className="w-3.5 h-3.5" /></IconAction>
-                                    <IconAction label="Not for me" active={userFb === 'dislike'} danger onClick={() => handleFeedback(item, 'dislike')}><ThumbsDown className="w-3.5 h-3.5" /></IconAction>
-                                  </div>
-                                </div>
-                              </motion.article>
-                            )
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Follow-ups */}
-                    {!isUser && msg.suggested_replies && msg.suggested_replies.length > 0 && (
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        {msg.suggested_replies.map(chip => (
-                          <button
-                            key={chip} type="button" onClick={() => handleSend(chip)} disabled={loading}
-                            className="flex items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface px-3 py-1.5 text-[13px] font-medium transition-colors hover:bg-ink hover:text-paper disabled:opacity-50 cursor-pointer"
-                          >
-                            {chip} <ArrowRight className="w-3 h-3" aria-hidden />
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Provenance and time, quiet, under the reply */}
-                    <div className={`flex flex-wrap items-center gap-1.5 text-[11px] text-faint ${isUser ? 'justify-end' : ''}`}>
-                      <time>{new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
-                      {msg.stopped && <><span aria-hidden>·</span><span className="font-semibold text-warning">Stopped</span></>}
-                      {!isUser && msg.llm && !msg.streaming && (
-                        <>
-                          <span aria-hidden>·</span>
-                          <span title={msg.llm.used ? 'The LLM phrased this reply from the verified results.' : 'Reply written by the rule-based pipeline.'}>
-                            {msg.mode === 'web'
-                              ? `Web search (${msg.llm.model || 'LLM'}) · not from the Recoza catalog`
-                              : msg.llm.used ? `Written by ${msg.llm.model || 'the LLM'} from verified results` : 'Rule-based reply'}
-                          </span>
-                        </>
-                      )}
-                      {!isUser && !msg.streaming && msg.sources?.map(src => (
-                        <span key={src} className="rounded border border-line bg-surface px-1.5 py-0.5" title="Project knowledge passage used">{src}</span>
-                      ))}
-                      {!msg.streaming && msg.text && msg.id !== 'welcome' && (
-                        <span className={`flex items-center gap-0.5 ${isUser ? 'order-first mr-1' : 'ml-1'}`}>
-                          <button type="button" onClick={() => copy(msg)} aria-label="Copy message" title="Copy"
-                            className="grid size-7 place-items-center rounded-md text-faint transition-colors hover:bg-surface-muted hover:text-ink cursor-pointer">
-                            {copiedId === msg.id ? <Check className="w-3.5 h-3.5 text-stamp" /> : <Copy className="w-3.5 h-3.5" />}
-                          </button>
-                          {!isUser && msg.id === lastAssistantId && (
-                            <button type="button" onClick={() => retry(msg.id)} disabled={loading} aria-label="Ask again" title="Ask again"
-                              className="grid size-7 place-items-center rounded-md text-faint transition-colors hover:bg-surface-muted hover:text-ink disabled:opacity-40 cursor-pointer">
-                              <RotateCcw className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </span>
-                      )}
-                    </div>
+              const badge = msg.items?.length ? badgesFor(msg.items) : () => undefined
+              return (
+                <motion.section key={msg.id} aria-label="Recoza's answer"
+                  initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: 'easeOut' }}
+                  className="space-y-5">
+                  <div hidden={!!msg.streaming && !msg.text} className="rounded-xl border border-line bg-app p-5">
+                    <p className="mb-2 flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.08em] text-accent-ink">
+                      <span className="grid size-6 place-items-center rounded border border-ink bg-accent text-paper" aria-hidden>
+                        <Sparkles className="size-3.5" />
+                      </span>
+                      Recoza assistant{msg.mode === 'web' ? ' · Web search' : msg.items?.length ? ' · Catalog graph match' : ''}
+                    </p>
+                    <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{msg.text.replace(/\*\*/g, '')}</p>
                   </div>
 
-                  {isUser && (
-                    <div className="display w-9 h-9 rounded-full border-2 border-ink bg-gold text-ink text-[16px] flex items-center justify-center shrink-0 mt-1" aria-hidden>
-                      {firstName[0]?.toUpperCase() || 'U'}
+                  {msg.web_results && msg.web_results.length > 0 && (
+                    <WebResults results={msg.web_results} sources={msg.web_sources} verify={!msg.streaming} />
+                  )}
+
+                  {msg.items && msg.items.length > 0 && (
+                    <div className={`grid gap-5 ${compact ? 'sm:grid-cols-2 lg:grid-cols-3' : 'md:grid-cols-2 xl:grid-cols-3'}`}>
+                      {msg.items.map((item, i) => (
+                        <ProductCard
+                          key={item.item_id} item={item} index={i} badge={badge(item.item_id)}
+                          saved={savedItemIds.has(item.item_id)} inCompare={compareIds.includes(item.item_id)} compareFull={compareIds.length >= 3}
+                          feedback={feedbackGiven[item.item_id]} showExplanation={showExplanations} compact={compact}
+                          onOpen={() => onOpenItemDetail(item)} onSave={() => handleToggleSave(item)} onCompare={() => toggleCompare(item)}
+                          onSimilar={() => send(`Show me items similar to "${item.title}"`)}
+                          onLike={() => handleFeedback(item, 'like')} onDislike={() => handleFeedback(item, 'dislike')}
+                        />
+                      ))}
                     </div>
                   )}
-                </motion.div>
+
+                  {/* Provenance and time, quiet, under the answer */}
+                  <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-faint">
+                    <time>{time}</time>
+                    {msg.stopped && <><span aria-hidden>·</span><span className="font-semibold text-warning">Stopped</span></>}
+                    {msg.llm && !msg.streaming && (
+                      <>
+                        <span aria-hidden>·</span>
+                        <span title={msg.llm.used ? 'The LLM phrased this reply from the verified results.' : 'Reply written by the rule-based pipeline.'}>
+                          {msg.mode === 'web'
+                            ? `Web search (${msg.llm.model || 'LLM'}) · not from the Recoza catalog`
+                            : msg.llm.used ? `Written by ${msg.llm.model || 'the LLM'} from verified results` : 'Rule-based reply'}
+                        </span>
+                      </>
+                    )}
+                    {!msg.streaming && msg.sources?.map(src => (
+                      <span key={src} className="rounded border border-line bg-surface px-1.5 py-0.5" title="Project knowledge passage used">{src}</span>
+                    ))}
+                    <span className="ml-1 flex items-center gap-0.5">
+                      {copyBtn}
+                      {msg.id === lastAssistantId && !msg.streaming && (
+                        <button type="button" onClick={() => retry(msg.id)} disabled={loading} aria-label="Ask again" title="Ask again"
+                          className="grid size-7 place-items-center rounded-md text-faint transition-colors hover:bg-surface-muted hover:text-ink disabled:opacity-40 cursor-pointer">
+                          <RotateCcw className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </span>
+                  </div>
+                </motion.section>
               )
             })}
 
-            {loading && !messages.some(m => m.streaming && m.text) && (
-              <div className="flex gap-3 sm:gap-4" role="status">
-                <div className="w-9 h-9 rounded-full bg-accent border-2 border-ink flex items-center justify-center shrink-0 text-paper" aria-hidden>
-                  <Sparkles className="w-4 h-4 animate-pulse" />
-                </div>
-                <div className="rounded-2xl rounded-tl-md border-[1.5px] border-line bg-surface px-4 py-3 text-[13px] text-muted flex items-center gap-2.5">
-                  <span className="flex gap-1" aria-hidden>
-                    <span className="w-1.5 h-1.5 rounded-full bg-accent typing-dot" style={{ animationDelay: '0ms' }} />
-                    <span className="w-1.5 h-1.5 rounded-full bg-accent typing-dot" style={{ animationDelay: '150ms' }} />
-                    <span className="w-1.5 h-1.5 rounded-full bg-accent typing-dot" style={{ animationDelay: '300ms' }} />
-                  </span>
-                  {statusText || 'Ranking candidates and checking your constraints…'}
-                </div>
+            {!showCompare && loading && !messages.some(m => m.streaming && m.text) && (
+              <div role="status" className="flex items-center gap-2.5 rounded-xl border border-line bg-app px-5 py-4 text-[14px] text-muted">
+                <span className="flex gap-1" aria-hidden>
+                  <span className="w-1.5 h-1.5 rounded-full bg-accent typing-dot" style={{ animationDelay: '0ms' }} />
+                  <span className="w-1.5 h-1.5 rounded-full bg-accent typing-dot" style={{ animationDelay: '150ms' }} />
+                  <span className="w-1.5 h-1.5 rounded-full bg-accent typing-dot" style={{ animationDelay: '300ms' }} />
+                </span>
+                {statusText || 'Ranking candidates and checking your constraints…'}
               </div>
             )}
-            {loading && !messages.some(m => m.streaming && m.items?.length) && (
-              <div className="grid gap-4 pl-12 sm:grid-cols-2 sm:pl-13" aria-hidden>
-                {[0, 1].map(i => (
-                  <div key={i} className="overflow-hidden rounded-2xl border-[1.5px] border-line bg-surface">
+            {!showCompare && loading && !messages.some(m => m.streaming && m.items?.length) && (
+              <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3" aria-hidden>
+                {[0, 1, 2].map(i => (
+                  <div key={i} className={`overflow-hidden rounded-xl border-2 border-line bg-surface ${i === 2 ? 'max-xl:hidden' : ''}`}>
                     <div className="h-44 animate-pulse bg-surface-muted" />
                     <div className="space-y-2.5 p-4">
-                      <div className="h-3 w-1/3 animate-pulse rounded bg-surface-muted" />
                       <div className="h-4 w-4/5 animate-pulse rounded bg-surface-muted" />
-                      <div className="h-6 w-1/4 animate-pulse rounded bg-surface-muted" />
+                      <div className="h-3 w-1/3 animate-pulse rounded bg-surface-muted" />
+                      <div className="h-12 animate-pulse rounded bg-surface-muted" />
                     </div>
                   </div>
                 ))}
@@ -737,14 +673,26 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
         </div>
 
-        {/* Composer: active filters above the box they apply to */}
-        <div className="shrink-0 border-t-[1.5px] border-line bg-app/95 backdrop-blur-sm">
-          <div className="mx-auto w-full max-w-4xl px-4 sm:px-6 pt-3 pb-4">
+        {/* Composer dock: compare tray, active filters and follow-ups above the box they apply to */}
+        <div className="shrink-0 border-t border-line bg-app">
+          <div className="mx-auto w-full max-w-[840px] space-y-2.5 px-4 sm:px-8 pt-3 pb-3">
+            {!showCompare && compareIds.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2" aria-label="Compare tray">
+                <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-muted">Compare</span>
+                <span className="text-[13px]">{compareIds.length} of 3 picked{compareIds.length < 2 ? ', add one more' : ''}</span>
+                <button type="button" onClick={() => setCompareIds([])} className="ml-auto text-[13px] font-medium text-muted hover:text-ink cursor-pointer">Clear</button>
+                <button type="button" onClick={() => setComparing(true)} disabled={compareIds.length < 2}
+                  className="btn-ink flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-[13px] font-semibold text-paper cursor-pointer">
+                  <GitCompareArrows className="size-3.5" aria-hidden /> Compare now
+                </button>
+              </div>
+            )}
+
             {activeChips.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 pb-3" aria-label="Active constraints">
-                <span className="eyebrow mr-1">Filters</span>
+              <div className="no-scrollbar flex flex-wrap items-center gap-2 max-sm:-mx-4 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4" aria-label="Active constraints">
+                <span className="mr-1 shrink-0 font-mono text-[11px] uppercase tracking-[0.08em] text-muted">Filters:</span>
                 {activeChips.map(chip => (
-                  <span key={chip.key + (chip.value || '')} className="inline-flex items-center gap-1 rounded-full border-[1.5px] border-ink bg-surface pl-2.5 pr-1 py-0.5 text-[12px] font-medium">
+                  <span key={chip.key + (chip.value || '')} className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-ink bg-surface py-1 pl-3 pr-1 text-[13px] font-medium">
                     {chip.label}
                     <button
                       type="button" disabled={loading}
@@ -759,30 +707,41 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </div>
             )}
 
-            <form onSubmit={e => { e.preventDefault(); handleSend() }} className="relative flex items-center">
+            {!showCompare && followUps.length > 0 && (
+              <div className="no-scrollbar flex flex-wrap items-center gap-2 max-sm:-mx-4 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4 max-sm:pb-1" aria-label="Follow-up questions">
+                <span className="mr-1 shrink-0 font-mono text-[11px] uppercase tracking-[0.08em] text-muted">Follow-ups:</span>
+                {followUps.map(chip => (
+                  <button key={chip} type="button" onClick={() => send(chip)}
+                    className="btn-ink shrink-0 whitespace-nowrap rounded-lg bg-surface px-3 py-1.5 text-[13px] font-medium cursor-pointer">
+                    {chip}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <form onSubmit={e => { e.preventDefault(); send() }}
+              className="flex items-end gap-3 rounded-xl border-2 border-ink bg-surface p-2.5 shadow-[3px_3px_0_var(--hard)] transition-colors focus-within:border-accent">
               <label htmlFor="chat-input" className="sr-only">Message</label>
-              <input
-                id="chat-input" type="text" value={input} onChange={e => setInput(e.target.value)} autoComplete="off"
-                placeholder="Ask for recommendations: brand, budget, age, hobbies…"
-                className="w-full bg-surface border-[2.4px] border-ink focus:border-accent rounded-2xl pl-4 pr-14 py-3.5 text-[15px] placeholder:text-faint outline-none transition-colors shadow-[3px_4px_0_var(--hard)]"
+              <textarea
+                id="chat-input" ref={inputRef} rows={1} value={input} onChange={e => setInput(e.target.value)} autoComplete="off"
+                onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() } }}
+                placeholder={showCompare ? `Ask a follow-up about these ${compareItems.length} picks…` : 'Ask for recommendations: brand, budget, age, hobbies…'}
+                className="max-h-40 min-h-[36px] flex-1 resize-none bg-transparent px-2 py-1.5 text-[15px] leading-relaxed outline-none placeholder:text-faint"
               />
               {loading ? (
                 <button type="button" onClick={stop} aria-label="Stop generating" title="Stop generating"
-                  className="absolute right-2.5 p-2 rounded-xl bg-ink text-paper border-2 border-ink transition-transform hover:-translate-y-px cursor-pointer">
+                  className="btn-ink grid size-10 shrink-0 place-items-center rounded-lg bg-ink text-paper cursor-pointer">
                   <Square className="w-4 h-4 fill-current" />
                 </button>
               ) : (
-                <button
-                  type="submit" disabled={!input.trim()}
-                  className="absolute right-2.5 p-2 rounded-xl bg-accent text-paper border-2 border-ink transition-[opacity,transform] hover:-translate-y-px disabled:opacity-35 disabled:translate-y-0 disabled:cursor-not-allowed cursor-pointer"
-                  aria-label="Send"
-                >
+                <button type="submit" disabled={!input.trim()} aria-label="Send"
+                  className="btn-ink grid size-10 shrink-0 place-items-center rounded-lg bg-accent text-paper cursor-pointer">
                   <Send className="w-4 h-4" />
                 </button>
               )}
             </form>
-            <p className="mt-2 text-center text-[11px] text-faint">
-              Ranking weights and interests live in <Link to="/app/settings/personalization" className="underline hover:text-ink">Settings → Personalization</Link>.
+            <p className="text-center text-[12px] text-faint max-sm:hidden">
+              Enter to send, Shift+Enter for a new line. Ranking weights live in <Link to="/app/settings/personalization" className="underline hover:text-ink">Settings → Personalization</Link>.
             </p>
           </div>
         </div>
