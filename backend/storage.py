@@ -33,6 +33,20 @@ PREFERENCE_DEFAULTS = {
     "web_search": True,          # search the web when the catalog has nothing relevant
 }
 
+_clock_lock = threading.Lock()
+_last_stamp = 0.0
+
+
+def _chat_clock() -> float:
+    """time.time(), but never the same value twice. The Windows clock ticks about every 15 ms, so two chats saved
+    back to back could share an updated_at and the "most recent first" order of the chat list was undefined."""
+    global _last_stamp
+    with _clock_lock:
+        now = time.time()
+        _last_stamp = now if now > _last_stamp else _last_stamp + 1e-6
+        return _last_stamp
+
+
 def _locked(method):
     """Runs a store method under the store's lock: requests run on a thread pool, and every write rewrites the whole file."""
     @functools.wraps(method)
@@ -470,7 +484,7 @@ class PersistentStore:
             self.data["chat_sessions"][user_id] = []
 
         sessions = self.data["chat_sessions"][user_id]
-        now = time.time()
+        now = _chat_clock()
         for s in sessions:
             if s["session_id"] == session_id:
                 if not s.get("title_locked"):
@@ -503,7 +517,7 @@ class PersistentStore:
         per-turn save and the browser's save of the same turn idempotent, and stops a stale tab from dropping
         turns another tab or the server already saved."""
         sessions = self.data["chat_sessions"].setdefault(user_id, [])
-        now = time.time()
+        now = _chat_clock()
         session = next((s for s in sessions if s["session_id"] == session_id), None)
         if session is None:
             first = next((m.get("text", "") for m in messages if m.get("sender") == "user"), "")

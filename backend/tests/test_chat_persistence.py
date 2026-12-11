@@ -106,6 +106,23 @@ class MergeTest(unittest.TestCase):
         self.assertFalse([f for f in os.listdir(self.tmp.name) if f.endswith(".tmp")])
 
 
+class ClockTest(unittest.TestCase):
+    def test_chat_timestamps_never_repeat(self):
+        import storage
+        stamps = [storage._chat_clock() for _ in range(5000)]
+        self.assertEqual(len(set(stamps)), len(stamps))
+        self.assertEqual(stamps, sorted(stamps))
+
+    def test_back_to_back_saves_keep_their_order(self):
+        import storage
+        with tempfile.TemporaryDirectory() as d:
+            st = storage.PersistentStore(os.path.join(d, "s.json"))
+            with mock.patch.object(storage.time, "time", return_value=1_700_000_000.0):  # a frozen clock
+                for sid in ("a", "b", "c"):
+                    st.save_chat_session("u", sid, sid, [{"id": "m", "sender": "user", "text": "hi"}])
+            self.assertEqual([s["session_id"] for s in st.get_chat_sessions("u")], ["c", "b", "a"])
+
+
 class EndpointTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
