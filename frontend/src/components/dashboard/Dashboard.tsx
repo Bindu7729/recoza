@@ -213,9 +213,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
   }
 
 
-  const persistSession = (history: ChatMessage[], title: string) => {
+  /** `removeIds`: messages of a retried exchange to delete. The save never removes anything else. */
+  const persistSession = (history: ChatMessage[], title: string, removeIds: string[] = []) => {
     const savedId = currentSessionId
-    saveChatSession({ user_id: user.user_id, session_id: savedId, title, messages: history.map(({ streaming, ...m }) => m) })
+    saveChatSession({
+      user_id: user.user_id, session_id: savedId, title, messages: history.map(({ streaming, ...m }) => m),
+      remove_ids: removeIds.length ? removeIds : undefined
+    })
       .then(() => {
         if (sessionId !== savedId) {
           loadedSessionRef.current = savedId // already on screen; don't reload it when the URL updates
@@ -250,8 +254,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const abortRef = useRef<AbortController | null>(null)
   const stop = () => abortRef.current?.abort()
 
-  /** `base`: the conversation to continue from (Retry passes the history before the retried question). */
-  const handleSend = async (textToSend?: string, base: ChatMessage[] = messages) => {
+  /** `base`: the conversation to continue from (Retry passes the history before the retried question).
+   *  `replaces`: ids of the messages Retry dropped, so the saved chat drops them too. */
+  const handleSend = async (textToSend?: string, base: ChatMessage[] = messages, replaces: string[] = []) => {
     const queryText = (textToSend || input).trim()
     if (!queryText || loading) return
 
@@ -281,7 +286,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
     try {
       // Products and evidence arrive first ('meta'), then the reply text streams in.
       const done = await streamChat(
-        { user_id: user.user_id, message: queryText, session_id: currentSessionId, signal: controller.signal },
+        {
+          user_id: user.user_id, message: queryText, session_id: currentSessionId, signal: controller.signal,
+          user_message_id: userMsg.id, reply_id: botId, replaces
+        },
         {
           meta: meta => {
             update({
@@ -305,7 +313,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       const finalTitle = isNewTitle
         ? (suggestedTitle || (queryText.length > 40 ? queryText.slice(0, 40) + '…' : queryText))
         : sessionTitle
-      persistSession(newHistory, finalTitle)
+      persistSession(newHistory, finalTitle, replaces)
       window.dispatchEvent(new Event('recoza:activity')) // Insights refreshes immediately
 
     } catch (err) {
@@ -313,7 +321,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         // Stopped: keep whatever arrived (text and/or products), marked as stopped.
         if (draft.text || draft.items?.length) {
           update({ streaming: false, stopped: true })
-          persistSession([...updatedMessages, draft], sessionTitle)
+          persistSession([...updatedMessages, draft], sessionTitle, replaces)
         } else {
           setMessages(updatedMessages)
         }
@@ -342,7 +350,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     if (qi < 0 || loading) return
     const base = messages.slice(0, qi)
     setMessages(base)
-    handleSend(messages[qi].text, base)
+    handleSend(messages[qi].text, base, messages.slice(qi).map(m => m.id))
   }
 
   const [copiedId, setCopiedId] = useState<string | null>(null)

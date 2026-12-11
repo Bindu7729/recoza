@@ -8,6 +8,8 @@ import json
 import time
 import hashlib
 import secrets
+import threading
+import functools
 import uuid
 from typing import Optional, List, Dict, Any
 
@@ -31,12 +33,22 @@ PREFERENCE_DEFAULTS = {
     "web_search": True,          # search the web when the catalog has nothing relevant
 }
 
+def _locked(method):
+    """Runs a store method under the store's lock: requests run on a thread pool, and every write rewrites the whole file."""
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return wrapper
+
+
 def hash_password(password: str, salt: str = "recoza_salt_2026") -> str:
     return hashlib.sha256(f"{salt}_{password}".encode('utf-8')).hexdigest()
 
 class PersistentStore:
     def __init__(self, filepath: str = STORAGE_PATH):
         self.filepath = filepath
+        self._lock = threading.RLock()
         self.data = {
             "users": {},         # user_id -> user_dict
             "email_to_id": {},   # email -> user_id
@@ -57,12 +69,28 @@ class PersistentStore:
                 print(f"Warning: Failed to load storage from {self.filepath}: {e}")
 
     def _save(self):
-        try:
-            os.makedirs(os.path.dirname(self.filepath), exist_ok=True)
-            with open(self.filepath, 'w', encoding='utf-8') as f:
-                json.dump(self.data, f, indent=2)
-        except Exception as e:
-            print(f"Error saving persistent store: {e}")
+        """Writes to a temp file, then swaps it in, so a crash or a concurrent reader never sees a half-written store."""
+        with self._lock:
+            tmp = f"{self.filepath}.{os.getpid()}.tmp"
+            try:
+                os.makedirs(os.path.dirname(self.filepath), exist_ok=True)
+                with open(tmp, 'w', encoding='utf-8') as f:
+                    json.dump(self.data, f, indent=2)
+                for attempt in range(5):
+                    try:
+                        os.replace(tmp, self.filepath)
+                        break
+                    except PermissionError:
+                        # Windows: an antivirus scan or indexer may briefly hold the file.
+                        if attempt == 4:
+                            raise
+                        time.sleep(0.05 * (attempt + 1))
+            except Exception as e:
+                print(f"Error saving persistent store: {e}")
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
 
     def _seed_demo_accounts(self):
         demo_accounts = [
@@ -144,6 +172,7 @@ class PersistentStore:
                 ]
         self._save()
 
+    @_locked
     def register_user(self, name: str, email: str, password: str) -> Dict[str, Any]:
         email_clean = email.strip().lower()
         if email_clean in self.data["email_to_id"]:
@@ -201,6 +230,7 @@ class PersistentStore:
     def _token_key(token: str) -> str:
         return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
+    @_locked
     def create_session(self, user_id: str) -> str:
         token = secrets.token_urlsafe(32)
         sessions = self.data.setdefault("sessions", {})
@@ -220,6 +250,7 @@ class PersistentStore:
             return None
         return rec["user_id"]
 
+    @_locked
     def delete_session(self, token: str) -> None:
         if self.data.get("sessions", {}).pop(self._token_key(token), None):
             self._save()
@@ -234,6 +265,7 @@ class PersistentStore:
             return "demo"
         return "supabase" if self.data["users"].get(user_id, {}).get("auth_provider") == "supabase" else "local"
 
+    @_locked
     def update_profile(self, user_id: str, fields: Dict[str, str]) -> Dict[str, Any]:
         user = self.data["users"][user_id]
         for key in ("name", "role", "bio"):
@@ -242,6 +274,7 @@ class PersistentStore:
         self._save()
         return self.get_user(user_id)
 
+    @_locked
     def set_local_password(self, user_id: str, new_password: str) -> None:
         self.data["users"][user_id]["password_hash"] = hash_password(new_password)
         self._save()
@@ -250,6 +283,7 @@ class PersistentStore:
         now = time.time()
         return sum(1 for v in self.data.get("sessions", {}).values() if v["user_id"] == user_id and v.get("expires", 0) > now)
 
+    @_locked
     def delete_user_sessions(self, user_id: str) -> int:
         sessions = self.data.setdefault("sessions", {})
         keys = [k for k, v in sessions.items() if v["user_id"] == user_id]
@@ -258,18 +292,21 @@ class PersistentStore:
         self._save()
         return len(keys)
 
+    @_locked
     def clear_chat_sessions(self, user_id: str) -> int:
         n = len(self.data["chat_sessions"].get(user_id, []))
         self.data["chat_sessions"][user_id] = []
         self._save()
         return n
 
+    @_locked
     def clear_saved_items(self, user_id: str) -> int:
         n = len(self.data["saved_items"].get(user_id, []))
         self.data["saved_items"][user_id] = []
         self._save()
         return n
 
+    @_locked
     def clear_feedback(self, user_id: str) -> None:
         self.data.setdefault("feedback", {})[user_id] = []
         self.data.setdefault("memory", {}).pop(user_id, None)
@@ -287,6 +324,7 @@ class PersistentStore:
             "search_log": self.get_search_log(user_id),
         }
 
+    @_locked
     def delete_user(self, user_id: str) -> None:
         user = self.data["users"].pop(user_id, None)
         if user:
@@ -299,6 +337,7 @@ class PersistentStore:
     def get_memory_state(self, user_id: str) -> Optional[Dict[str, Any]]:
         return self.data.get("memory", {}).get(user_id)
 
+    @_locked
     def save_memory_state(self, user_id: str, state: Dict[str, Any]) -> None:
         self.data.setdefault("memory", {})[user_id] = state
         self._save()
@@ -308,6 +347,7 @@ class PersistentStore:
         uid = self.data["email_to_id"].get(email.strip().lower())
         return bool(uid and self.data["users"].get(uid, {}).get("password_hash"))
 
+    @_locked
     def upsert_supabase_user(self, supabase_id: str, email: str, name: str) -> Dict[str, Any]:
         """Creates (on first sign-in) or returns the local profile for a Supabase user.
         Preferences, saved items and chats stay in this store, keyed by the Supabase user id."""
@@ -345,6 +385,7 @@ class PersistentStore:
         safe.pop("password_hash", None)
         return safe
 
+    @_locked
     def save_preferences(self, user_id: str, preferences: Dict[str, Any]) -> Dict[str, Any]:
         if user_id not in self.data["users"]:
             raise ValueError("User not found.")
@@ -369,6 +410,7 @@ class PersistentStore:
     def get_saved_items(self, user_id: str) -> List[str]:
         return self.data["saved_items"].get(user_id, [])
 
+    @_locked
     def toggle_saved_item(self, user_id: str, item_id: str) -> Dict[str, Any]:
         if user_id not in self.data["saved_items"]:
             self.data["saved_items"][user_id] = []
@@ -401,6 +443,7 @@ class PersistentStore:
             for s in sorted(sessions, key=lambda x: (bool(x.get("pinned")), x.get("updated_at", 0)), reverse=True)
         ]
 
+    @_locked
     def update_chat_session(self, user_id: str, session_id: str, title: Optional[str] = None,
                             pinned: Optional[bool] = None) -> Optional[Dict[str, Any]]:
         """Rename and/or pin a chat. A renamed chat keeps its name: the chat page's automatic title no longer replaces it."""
@@ -421,6 +464,7 @@ class PersistentStore:
                 return s
         return None
 
+    @_locked
     def save_chat_session(self, user_id: str, session_id: str, title: str, messages: List[Dict[str, Any]]) -> Dict[str, Any]:
         if user_id not in self.data["chat_sessions"]:
             self.data["chat_sessions"][user_id] = []
@@ -448,20 +492,57 @@ class PersistentStore:
         self._save()
         return new_session
 
-    def append_chat_turn(self, user_id: str, session_id: str, title: str, user_msg: Dict[str, Any], assistant_msg: Dict[str, Any]) -> None:
-        """Server-side save of one exchange, so history survives even if the browser closes mid-reply."""
+    @_locked
+    def merge_chat_messages(self, user_id: str, session_id: str, title: Optional[str], messages: List[Dict[str, Any]],
+                            remove_ids=(), update_title: bool = True) -> Dict[str, Any]:
+        """Writes messages into a chat by message id, never by replacing the whole list.
+
+        A message whose id is already stored replaces that one in place; a new one is inserted before the next
+        stored message it precedes (so a leading welcome message stays first), or appended at the end. Nothing is
+        deleted except the ids in `remove_ids` (a retried question and answer). This makes the server's own
+        per-turn save and the browser's save of the same turn idempotent, and stops a stale tab from dropping
+        turns another tab or the server already saved."""
         sessions = self.data["chat_sessions"].setdefault(user_id, [])
         now = time.time()
         session = next((s for s in sessions if s["session_id"] == session_id), None)
         if session is None:
-            session = {"session_id": session_id, "title": title or user_msg.get("text", "New chat")[:40],
+            first = next((m.get("text", "") for m in messages if m.get("sender") == "user"), "")
+            session = {"session_id": session_id, "title": title or first[:40] or "New chat",
                        "created_at": now, "updated_at": now, "messages": []}
             sessions.append(session)
-        session["messages"].extend([user_msg, assistant_msg])
+        elif update_title and title and not session.get("title_locked"):
+            session["title"] = title
+
+        stored = session["messages"]
+        remove = set(remove_ids or ())
+        if remove:
+            stored[:] = [m for m in stored if m.get("id") not in remove]
+        pending: List[Dict[str, Any]] = []
+        for m in messages:
+            mid = m.get("id")
+            if mid is not None and mid in remove:
+                continue
+            pos = next((i for i, x in enumerate(stored) if mid is not None and x.get("id") == mid), None)
+            if pos is None:
+                pending.append(m)
+                continue
+            stored[pos] = m
+            if pending:
+                stored[pos:pos] = pending
+                pending = []
+        stored.extend(pending)
         session["updated_at"] = now
         self._save()
+        return session
+
+    def append_chat_turn(self, user_id: str, session_id: str, title: str, user_msg: Dict[str, Any], assistant_msg: Dict[str, Any],
+                         replaces=()) -> None:
+        """Server-side save of one exchange, so history survives even if the browser closes mid-reply.
+        Idempotent by message id; `replaces` lists the ids of a retried exchange this one supersedes."""
+        self.merge_chat_messages(user_id, session_id, title, [user_msg, assistant_msg], remove_ids=replaces, update_title=False)
 
     # Search activity (every chat request and how it was answered), shown on the Insights page.
+    @_locked
     def add_search_event(self, user_id: str, event: Dict[str, Any]) -> None:
         log = self.data.setdefault("search_log", {}).setdefault(user_id, [])
         log.append(event)
@@ -471,6 +552,7 @@ class PersistentStore:
     def get_search_log(self, user_id: str) -> List[Dict[str, Any]]:
         return self.data.get("search_log", {}).get(user_id, [])
 
+    @_locked
     def delete_chat_session(self, user_id: str, session_id: str) -> bool:
         if user_id in self.data["chat_sessions"]:
             self.data["chat_sessions"][user_id] = [
@@ -481,6 +563,7 @@ class PersistentStore:
         return False
 
     # Feedback Log
+    @_locked
     def add_user_feedback(self, user_id: str, record: Dict[str, Any]):
         if "feedback" not in self.data:
             self.data["feedback"] = {}
