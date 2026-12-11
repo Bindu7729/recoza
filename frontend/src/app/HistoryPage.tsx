@@ -10,6 +10,7 @@ import { buttonClass } from '../landing/motion'
 import { useAuth } from './auth'
 import { MenuDivider, MenuItem, Popover, useDismiss } from './menu'
 import { ConfirmDialog } from './settings/ui'
+import { toastError } from './toast'
 
 /** "Today", "Yesterday", or the date. Timestamps are stored as ms (browser) or s (server). */
 const dayLabel = (ts: number) => {
@@ -117,7 +118,7 @@ export function HistoryPage() {
     setDetail(d => d && d.session_id === id ? { ...d, title: r.title } : d)
   }
   const togglePin = async (chat: ChatSessionSummary) => {
-    await updateChatSession(chat.session_id, { pinned: !chat.pinned }).catch(() => {})
+    await updateChatSession(chat.session_id, { pinned: !chat.pinned }).catch(() => toastError('Could not pin that chat. Try again.'))
     load() // the server orders the list: pinned first, then newest
   }
   const row = (s: ChatSessionSummary) => (

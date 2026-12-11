@@ -209,3 +209,11 @@
 ::-webkit-scrollbar-thumb:hover { background: var(--color-faint); }
 
 input[type=range] { accent-color: var(--accent); }
+
+/* Stitch layout: an ink-outlined object with a square 4px shadow, and a smaller button version. */
+.card-ink { border: 2px solid var(--color-ink); box-shadow: 4px 4px 0 var(--hard); transition: translate .15s ease, box-shadow .15s ease; }
+.card-ink-hover:hover { translate: -1px -1px; box-shadow: 5px 5px 0 var(--hard); }
+.btn-ink { border: 1.5px solid var(--color-ink); box-shadow: 3px 3px 0 var(--hard); transition: translate .12s ease, box-shadow .12s ease; }
+.btn-ink:hover:not(:disabled) { translate: -1px -1px; box-shadow: 4px 4px 0 var(--hard); }
+.btn-ink:active:not(:disabled) { translate: 2px 2px; box-shadow: 1px 1px 0 var(--hard); }
+.btn-ink:disabled { opacity: .5; cursor: not-allowed; }
