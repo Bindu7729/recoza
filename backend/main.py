@@ -4,6 +4,7 @@ Personalized Recommendation & Conversational API powered by GraphRAG-MAR.
 """
 import os
 import re
+import secrets
 from functools import lru_cache
 import time
 from collections import defaultdict, deque
@@ -238,6 +239,11 @@ class ChatRequest(BaseModel):
     session_id: Optional[str] = "default"
     # Landing-page widgets only need the products: skip the LLM (and web search) to save quota and time.
     skip_llm: bool = False
+    # Message ids the browser uses for this exchange, so the server's own save of the turn and the browser's save
+    # of the same turn are one message, not two. `replaces`: ids of the exchange a Retry supersedes.
+    user_message_id: Optional[str] = None
+    reply_id: Optional[str] = None
+    replaces: Optional[List[str]] = None
 
 class FeedbackRequest(BaseModel):
     user_id: Optional[str] = "guest"
@@ -283,6 +289,10 @@ class SaveSessionRequest(BaseModel):
     session_id: Optional[str] = None
     title: Optional[str] = None
     messages: List[Dict[str, Any]]
+    # merge=True: write by message id and delete only `remove_ids`. Default (False) keeps the old behaviour of
+    # replacing the whole chat, for browser tabs still running an older build.
+    merge: bool = False
+    remove_ids: List[str] = []
 
 # ----------------- BASE & STATS ENDPOINTS -----------------
 
@@ -387,7 +397,7 @@ def chat_with_assistant(req: ChatRequest, request: Request, token_uid: Optional[
         final = response
     else:
         final = assistant.respond(user_id, session_id, message, response, kb_hits)
-    record_turn(user_id, session_id, message, final)
+    record_turn(user_id, session_id, message, final, **turn_ids(req))
     return final
 
 
@@ -398,8 +408,23 @@ CATALOG_SCOPE = (f"That isn't in the Recoza catalog, which covers toys and games
 WEB_SUGGESTIONS = ["Show cheaper alternatives", "Compare the top two", "Recommend a STEM kit under $50"]
 
 
-def record_turn(user_id: str, session_id: str, message: str, final: dict) -> None:
-    """Saves the exchange to the user's chat history and search log on the server (signed-in users only)."""
+MESSAGE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def clean_message_id(value) -> Optional[str]:
+    return value if isinstance(value, str) and MESSAGE_ID.fullmatch(value) else None
+
+
+def turn_ids(req: "ChatRequest") -> dict:
+    """The browser's message ids for this exchange (invalid ones are ignored), as record_turn keyword arguments."""
+    replaces = [i for i in (clean_message_id(v) for v in (req.replaces or [])[:10]) if i]
+    return {"user_id_": clean_message_id(req.user_message_id), "reply_id": clean_message_id(req.reply_id), "replaces": replaces}
+
+
+def record_turn(user_id: str, session_id: str, message: str, final: dict, user_id_: Optional[str] = None,
+                reply_id: Optional[str] = None, replaces: Optional[List[str]] = None) -> None:
+    """Saves the exchange to the user's chat history and search log on the server (signed-in users only).
+    Message ids come from the browser when it sent them, so its later save of the same turn replaces these in place."""
     if not store.is_registered(user_id):
         return
     mode = final.get("mode") or ("project" if final.get("project_question") else "catalog" if final.get("items") else "none")
@@ -408,15 +433,15 @@ def record_turn(user_id: str, session_id: str, message: str, final: dict) -> Non
         "query": message[:300], "mode": mode, "session_id": session_id, "timestamp": now,
         "results": len(final.get("items") or final.get("web_results") or []),
     })
-    user_msg = {"id": f"u_{int(now * 1000)}", "sender": "user", "text": message, "timestamp": int(now * 1000)}
+    user_msg = {"id": user_id_ or f"u_{int(now * 1000)}_{secrets.token_hex(3)}", "sender": "user", "text": message, "timestamp": int(now * 1000)}
     assistant_msg = {
-        "id": f"b_{int(now * 1000)}", "sender": "assistant", "text": final.get("reply", ""), "timestamp": int(now * 1000),
+        "id": reply_id or f"b_{int(now * 1000)}_{secrets.token_hex(3)}", "sender": "assistant", "text": final.get("reply", ""), "timestamp": int(now * 1000),
         "items": final.get("items") or [], "suggested_replies": final.get("suggested_replies") or [],
         "sources": final.get("sources") or [], "llm": final.get("llm"), "mode": final.get("mode"),
         "constraints": final.get("extracted_constraints"),
         "web_results": final.get("web_results") or [], "web_sources": final.get("web_sources") or [],
     }
-    store.append_chat_turn(user_id, session_id, final.get("title") or message[:40], user_msg, assistant_msg)
+    store.append_chat_turn(user_id, session_id, final.get("title") or message[:40], user_msg, assistant_msg, replaces=replaces or ())
 
 
 def web_response(user_id: str, session_id: str, message: str, base: dict) -> dict:
@@ -563,17 +588,18 @@ def chat_stream(req: ChatRequest, token_uid: str = Depends(require_user)):
     the LLM writes, an optional 'off_topic', and 'done' with the final cleaned reply."""
     user_id, session_id, message = chat_inputs(req, token_uid)
     response, kb_hits, rule_mode = run_pipeline(user_id, session_id, message)
+    ids = turn_ids(req)
 
     def events():
         if response.get("needs_web"):
             yield sse("status", {"text": "Not in the catalog. Searching the web…"})
             web = web_response(user_id, session_id, message, response)
-            record_turn(user_id, session_id, message, web)
+            record_turn(user_id, session_id, message, web, **ids)
             yield sse("meta", {k: v for k, v in web.items() if k != "reply"})
             yield sse("done", {"reply": web["reply"], "llm": web["llm"], "items": [], "suggested_replies": web["suggested_replies"]})
             return
         if rule_mode:
-            record_turn(user_id, session_id, message, response)
+            record_turn(user_id, session_id, message, response, **ids)
             yield sse("meta", {k: v for k, v in response.items() if k != "reply"})
             yield sse("done", {"reply": response["reply"], "llm": response["llm"]})
             return
@@ -588,7 +614,7 @@ def chat_stream(req: ChatRequest, token_uid: str = Depends(require_user)):
             elif step[0] == "off_topic":
                 yield sse("off_topic", {"suggested_replies": OFF_TOPIC_SUGGESTIONS})
             else:
-                record_turn(user_id, session_id, message, response)
+                record_turn(user_id, session_id, message, response, **ids)
                 yield sse("done", {"reply": response["reply"], "llm": response["llm"], "items": response.get("items", []),
                                    "suggested_replies": response.get("suggested_replies", [])})
 
@@ -991,6 +1017,11 @@ def get_chat_session(session_id: str, user_id: str = Depends(require_user)):
 
 @app.post("/api/chat/sessions")
 def save_chat_session(req: SaveSessionRequest, user_id: str = Depends(require_user)):
+    if req.merge:
+        remove = [i for i in (clean_message_id(v) for v in req.remove_ids[:10]) if i]
+        session = store.merge_chat_messages(user_id, req.session_id or f"sess_{int(time.time() * 1000)}", req.title,
+                                            req.messages, remove_ids=remove)
+        return {"success": True, "session": session}
     session = store.save_chat_session(
         user_id=user_id,
         session_id=req.session_id,

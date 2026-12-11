@@ -301,11 +301,15 @@ export async function saveChatSession(params: {
   session_id?: string
   title?: string
   messages: ChatMessage[]
+  /** Ids of messages to delete (a retried question and answer). Nothing else is ever removed by a save. */
+  remove_ids?: string[]
 }): Promise<ChatSessionDetail> {
+  // merge: write by message id instead of replacing the chat, so a stale tab or the server's own save of the
+  // same turn can never drop or duplicate messages.
   const res = await apiFetch(`${BASE_URL}/chat/sessions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params)
+    body: JSON.stringify({ ...params, merge: true })
   })
   const data = await res.json()
   if (!res.ok) throw new Error('Failed to save chat session')
@@ -451,14 +455,23 @@ export type ChatDone = { reply: string; llm?: ChatMeta['llm']; items?: Item[]; s
 
 /** POST /api/chat/stream and read its server-sent events: meta first, text deltas, then done. */
 export async function streamChat(
-  params: { user_id?: string; message: string; session_id?: string; signal?: AbortSignal },
+  params: {
+    user_id?: string; message: string; session_id?: string; signal?: AbortSignal
+    /** Ids of the two chat messages this exchange becomes, so the server's save and ours are the same messages. */
+    user_message_id?: string; reply_id?: string
+    /** Ids of the exchange a Retry replaces. */
+    replaces?: string[]
+  },
   on: { meta: (m: ChatMeta) => void; delta: (text: string) => void; offTopic: () => void; status?: (text: string) => void }
 ): Promise<ChatDone> {
   const res = await apiFetch(`${BASE_URL}/chat/stream`, {
     method: 'POST',
     signal: params.signal,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ user_id: params.user_id || 'guest', message: params.message, session_id: params.session_id || 'default' })
+    body: JSON.stringify({
+      user_id: params.user_id || 'guest', message: params.message, session_id: params.session_id || 'default',
+      user_message_id: params.user_message_id, reply_id: params.reply_id, replaces: params.replaces?.length ? params.replaces : undefined
+    })
   })
   if (!res.ok || !res.body) throw new Error('Failed to send chat message')
   const reader = res.body.getReader()
