@@ -9,6 +9,7 @@ import { SettingsLayout } from './app/settings/SettingsLayout'
 import { InsightsPage } from './app/InsightsPage'
 import { HistoryPage } from './app/HistoryPage'
 import { WebProductPage } from './app/WebProductPage'
+import { Toaster } from './app/toast'
 import { ForgotPasswordPage, ResetPasswordPage } from './components/auth/RecoverPages'
 import { DangerSection, ProfileSection, SecuritySection } from './app/settings/AccountSections'
 import {
@@ -68,6 +69,7 @@ export function App() {
 
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
+        <Toaster />
       </AuthProvider>
     </BrowserRouter>
   )

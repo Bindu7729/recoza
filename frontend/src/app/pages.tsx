@@ -13,6 +13,18 @@ import type { Item } from '../types'
 import { useAuth } from './auth'
 import { useShell } from './AppShell'
 import { btnPrimary } from '../landing/ui'
+import { toast, toastError } from './toast'
+
+/** Save or unsave, then tell the user how it went (Undo on remove). */
+function toggleSave(userId: string, item: Item, refresh: () => void) {
+  toggleSavedItem(userId, item.item_id)
+    .then(r => {
+      refresh()
+      if (r.is_saved) toast('Saved')
+      else toast('Removed from saved', { action: { label: 'Undo', run: () => toggleSave(userId, item, refresh) } })
+    })
+    .catch(() => toastError('Could not update your saved items. Try again.'))
+}
 
 const itemPath = (item: Item | string) => `/app/items/${encodeURIComponent(typeof item === 'string' ? item : item.item_id)}`
 
@@ -48,7 +60,7 @@ export function DiscoverPage() {
     <CatalogExplorer
       onOpenItemDetail={item => navigate(itemPath(item))}
       savedIds={shell.savedIds}
-      onToggleSave={item => toggleSavedItem(user.user_id, item.item_id).then(shell.refreshSaved).catch(() => {})}
+      onToggleSave={item => toggleSave(user.user_id, item, shell.refreshSaved)}
     />
   )
 }
@@ -65,8 +77,10 @@ export function ItemPage() {
     <ItemDetail
       itemId={itemId}
       isSaved={shell.savedIds.has(itemId)}
-      onToggleSave={item => toggleSavedItem(user.user_id, item.item_id).then(shell.refreshSaved).catch(() => {})}
-      onFeedback={(id, type) => { submitFeedback({ user_id: user.user_id, item_id: id, feedback_type: type }).catch(() => {}) }}
+      onToggleSave={item => toggleSave(user.user_id, item, shell.refreshSaved)}
+      onFeedback={(id, type) => { submitFeedback({ user_id: user.user_id, item_id: id, feedback_type: type })
+        .then(() => toast(type === 'like' ? 'Got it. More picks like this.' : 'Got it. Fewer picks like this.'))
+        .catch(() => toastError('Could not record that. Try again.')) }}
       onAskChat={query => navigate('/app/chat', { state: { prompt: query } })}
     />
   )
