@@ -8,6 +8,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import _isolated_store  # noqa: F401,E402
 import main  # noqa: E402
 
 class InterestSeedTest(unittest.TestCase):

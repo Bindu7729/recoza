@@ -9,6 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import _isolated_store  # noqa: F401,E402
 import main  # noqa: E402
 import supabase_auth  # noqa: E402
 from fastapi import HTTPException, Response  # noqa: E402
