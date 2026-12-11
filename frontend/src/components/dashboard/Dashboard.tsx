@@ -48,6 +48,7 @@ import { WebResults } from './WebResults'
 import { primaryShopLink } from '../WhereToBuy'
 import { ProductImage } from '../../landing/kit'
 import { ProductPlaceholder } from '../ProductPlaceholder'
+import { toast, toastError } from '../../app/toast'
 
 interface DashboardProps {
   user: UserProfile
@@ -207,6 +208,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       setMessages(detail.messages || [])
     } catch (err) {
       console.error('Failed to load session detail:', err)
+      toastError('Could not open that chat. Try again.')
     } finally {
       setLoading(false)
     }
@@ -222,7 +224,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           onSessionCreated(savedId)
         }
       })
-      .catch(err => console.error('Failed to save chat session:', err))
+      .catch(err => { console.error('Failed to save chat session:', err); toastError('This chat could not be saved to History.') })
   }
 
   // Remove one active constraint chip and show the refreshed results.
@@ -241,6 +243,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       persistSession(history, sessionTitle)
     } catch (err) {
       console.error('Failed to remove constraint:', err)
+      toastError('Could not remove that filter. Try again.')
     } finally {
       setLoading(false)
     }
@@ -350,7 +353,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     navigator.clipboard?.writeText(msg.text.replace(/\*\*/g, '')).then(() => {
       setCopiedId(msg.id)
       setTimeout(() => setCopiedId(c => (c === msg.id ? null : c)), 1500)
-    }).catch(() => {})
+    }).catch(() => toastError('Could not copy to the clipboard.'))
   }
   const lastAssistantId = [...messages].reverse().find(m => m.sender === 'assistant' && m.id !== 'welcome')?.id
 
@@ -378,10 +381,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
         }
         return next
       })
+      if (res.is_saved) toast('Saved')
+      else toast('Removed from saved', { action: { label: 'Undo', run: () => handleToggleSave(item) } })
     } catch (err) {
       console.error('Failed to toggle save item:', err)
+      toastError('Could not update your saved items. Try again.')
     }
   }
+
+  const clearFeedback = (itemId: string) => setFeedbackGiven(prev => { const n = { ...prev }; delete n[itemId]; return n })
 
   // Feedback action (Thumbs up / down)
   const handleFeedback = async (itemOrId: Item | string, type: 'like' | 'dislike') => {
@@ -403,8 +411,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
         feedback_type: 'like',
         session_id: currentSessionId
       })
+      toast('Got it. More picks like this.')
     } catch (err) {
       console.error('Failed to submit like feedback:', err)
+      clearFeedback(itemId)
+      toastError('Could not record that. Try again.')
     }
   }
 
@@ -433,8 +444,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
         note: dislikeNote,
         session_id: currentSessionId
       })
+      toast('Got it. Fewer picks like this.')
     } catch (err) {
       console.error('Failed to submit dislike feedback:', err)
+      clearFeedback(itemId)
+      toastError('Could not record that. Try again.')
     } finally {
       setDislikeModalItem(null)
       setDislikeReason('outside_budget')

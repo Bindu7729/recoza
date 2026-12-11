@@ -10,6 +10,7 @@ import { ProductPlaceholder } from '../ProductPlaceholder'
 import { buttonClass } from '../../landing/motion'
 import { primaryShopLink } from '../WhereToBuy'
 import { EmptyState } from '../EmptyState'
+import { toast, toastError } from '../../app/toast'
 
 export type SavedTab = 'saved' | 'feedback'
 
@@ -43,8 +44,21 @@ export function SavedItemsView({ user, tab, onTabChange, onStartChat, onOpenItem
 
   const unsave = async (item: Item) => {
     setSaved(list => list && list.filter(i => i.item_id !== item.item_id))
-    await toggleSavedItem(user.user_id, item.item_id).catch(() => {})
+    try {
+      await toggleSavedItem(user.user_id, item.item_id)
+      toast('Removed from saved', { action: { label: 'Undo', run: () => restore(item) } })
+    } catch {
+      setSaved(list => list && [item, ...list])
+      toastError('Could not remove it. Try again.')
+    }
     onSavedChanged?.()
+  }
+  const restore = async (item: Item) => {
+    try {
+      await toggleSavedItem(user.user_id, item.item_id)
+      setSaved(list => list && [item, ...list])
+      onSavedChanged?.()
+    } catch { toastError('Could not restore it. Try again.') }
   }
 
   const q = query.trim().toLowerCase()
