@@ -2,15 +2,15 @@
  *  and two clear actions (Save, Compare). Everything else lives in the ⋯ menu. */
 import { useCallback, useState } from 'react'
 import { motion } from 'motion/react'
-import { Bookmark, Check, ChevronRight, GitCompareArrows, GitFork, MoreHorizontal, ShoppingBag, Star, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { Bookmark, Check, ChevronRight, GitCompareArrows, GitFork, MoreHorizontal, ShoppingBag, Star, ThumbsDown, ThumbsUp, X } from 'lucide-react'
 import type { Item } from '../../types'
 import { ProductImage } from '../../landing/kit'
 import { ProductPlaceholder } from '../ProductPlaceholder'
 import { primaryShopLink } from '../WhereToBuy'
 import { MenuDivider, MenuItem, Popover, useDismiss } from '../../app/menu'
+import { priceText, ratingText } from '../itemFormat'
 
-/** The server sends "Price unavailable" as price_formatted; only a real price counts. */
-export const priceText = (item: Item) => (item.price != null ? item.price_formatted || `$${item.price.toFixed(2)}` : null)
+export { priceText }
 export const specList = (item: Item) => (item.specs || '').split('|').map(s => s.trim()).filter(Boolean)
 
 export function ProductCard({ item, index, badge, saved, inCompare, compareFull, feedback, showExplanation, compact,
@@ -20,6 +20,7 @@ export function ProductCard({ item, index, badge, saved, inCompare, compareFull,
   onOpen: () => void; onSave: () => void; onCompare: () => void; onSimilar: () => void; onLike: () => void; onDislike: () => void
 }) {
   const [menu, setMenu] = useState(false)
+  const [why, setWhy] = useState(false)
   const close = useCallback(() => setMenu(false), [])
   const menuRef = useDismiss<HTMLDivElement>(menu, close)
   const price = priceText(item)
@@ -34,7 +35,7 @@ export function ProductCard({ item, index, badge, saved, inCompare, compareFull,
     >
       {!compact && (
         <button type="button" onClick={onOpen} aria-label={`Open ${item.title}`}
-          className="relative grid h-44 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-t-[10px] border-b-2 border-ink bg-card-2">
+          className="relative flex h-44 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-t-[10px] border-b-2 border-ink bg-card-2">
           <ProductImage src={item.image_url} alt="" className="h-full w-full object-contain p-3 transition-transform duration-300 group-hover:scale-105"
             fallback={<ProductPlaceholder item={item} />} />
           {(top || badge) && (
@@ -58,7 +59,7 @@ export function ProductCard({ item, index, badge, saved, inCompare, compareFull,
           {item.average_rating ? (
             <span className="ml-auto flex shrink-0 items-center gap-1">
               <Star className="size-3.5 fill-gold text-gold" aria-hidden />
-              <span className="font-semibold text-ink">{item.average_rating}</span>
+              <span className="font-semibold text-ink">{ratingText(item)}</span>
               {item.rating_number ? <span className="text-faint">({item.rating_number.toLocaleString()})</span> : null}
             </span>
           ) : null}
@@ -75,6 +76,27 @@ export function ProductCard({ item, index, badge, saved, inCompare, compareFull,
             <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-faint">Why it was chosen</p>
             <p className="mt-1 line-clamp-3 text-[13px] leading-relaxed">{item.explanation.primary_reason}</p>
           </div>
+        )}
+
+        {why && (
+          <section aria-label="Why this was recommended" className="rounded-lg border-[1.5px] border-ink bg-app p-3 text-[13px] leading-relaxed">
+            <div className="flex items-start justify-between gap-2">
+              <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-accent-ink">Why this?</p>
+              <button type="button" onClick={() => setWhy(false)} aria-label="Hide the explanation"
+                className="-m-1 grid size-6 cursor-pointer place-items-center rounded text-faint hover:text-ink"><X className="size-3.5" aria-hidden /></button>
+            </div>
+            {item.explanation ? (
+              <div className="mt-1 space-y-1.5">
+                <p>{item.explanation.primary_reason}</p>
+                {item.explanation.community_context && <p className="text-muted">{item.explanation.community_context}</p>}
+                {item.explanation.graph_path && <p className="text-muted">{item.explanation.graph_path}</p>}
+                {item.explanation.limitations && <p><span className="font-semibold">Check before buying: </span>{item.explanation.limitations}</p>}
+              </div>
+            ) : (
+              <p className="mt-1 text-muted">No detailed reason was stored for this pick.</p>
+            )}
+            <button type="button" onClick={onOpen} className="mt-2 cursor-pointer text-[13px] font-medium text-accent-ink hover:underline">Open the product page →</button>
+          </section>
         )}
 
         {!price && <p className="text-[12.5px] italic text-faint">Price not listed</p>}
@@ -96,7 +118,7 @@ export function ProductCard({ item, index, badge, saved, inCompare, compareFull,
               <MoreHorizontal className="size-4" aria-hidden />
             </button>
             <Popover open={menu} className="bottom-full right-0 mb-2 w-52 origin-bottom-right">
-              <MenuItem icon={ChevronRight} onClick={() => { close(); onOpen() }}>Why this?</MenuItem>
+              <MenuItem icon={ChevronRight} onClick={() => { close(); setWhy(w => !w) }}>{why ? 'Hide the reason' : 'Why this?'}</MenuItem>
               <MenuItem icon={ShoppingBag} onClick={() => { close(); window.open(shop.url, '_blank', 'noopener,noreferrer') }}>
                 {shop.exact ? `Buy on ${shop.label}` : `Search ${shop.label}`}
               </MenuItem>

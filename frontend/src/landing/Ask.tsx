@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowRight, ArrowUpRight, Globe, Star } from 'lucide-react'
-import { askEngine, priceOf, ProductImage, type Answer } from './kit'
+import { askEngine, DEMO_ROWS, priceOf, ProductImage, type Answer } from './kit'
 import { buttonClass, Marked, Reveal } from './motion'
 
 const EXAMPLES = [
@@ -46,7 +46,7 @@ export function Ask() {
   }, [])
 
   const onSubmit = (e: FormEvent) => { e.preventDefault(); run(text) }
-  const items = answer?.items.slice(0, 3) ?? []
+  const items = answer?.items.slice(0, DEMO_ROWS) ?? []
   const web = answer?.web?.slice(0, 3) ?? []
 
   return (

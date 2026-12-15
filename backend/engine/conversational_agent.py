@@ -8,13 +8,13 @@ import re
 from typing import Optional, List, Dict, Any
 
 try:
-    from .graph_engine import GraphEngine, TYPE_NAMES
+    from .graph_engine import GraphEngine, TYPE_NAMES, usd_inr_rate
     from .memory import UserMemory
     from .ranking import RecommenderRanker, preference_weights
     from .explainer import RecommendationExplainer
     from .web_search import looks_off_topic
 except (ImportError, ValueError):
-    from engine.graph_engine import GraphEngine, TYPE_NAMES
+    from engine.graph_engine import GraphEngine, TYPE_NAMES, usd_inr_rate
     from engine.memory import UserMemory
     from engine.ranking import RecommenderRanker, preference_weights
     from engine.explainer import RecommendationExplainer
@@ -45,6 +45,8 @@ def validate_parsed(raw) -> dict:
         if 0 < budget <= 1_000_000 and not (raw.get('currency') == 'USD' and budget >= 1000) \
                 and not (raw.get('currency') == 'INR' and budget < 1000):
             out['max_budget'] = budget
+            if raw.get('currency') in ('USD', 'INR'):
+                out['budget_currency'] = raw['currency']
     except (TypeError, ValueError):
         pass
     try:
@@ -110,6 +112,60 @@ def extract_count(text: str) -> Optional[int]:
             return NUMBER_WORDS[val_str]
     return None
 
+CURATED_INR_DOMAINS = {'laptops', 'movies', 'photography', 'audio_tech'}  # their catalog prices are in rupees
+
+
+def fmt_money(value: float, currency: str) -> str:
+    return f"₹{value:,.0f}" if currency == 'INR' else (f"${value:,.2f}".replace('.00', ''))
+
+
+def parse_budget(t_low: str):
+    """(amount, currency) from a message, or None. A symbol or word names the currency ($, dollars, bucks: USD;
+    ₹, rs, rupees, inr, "70k": INR); a bare number is rupees from 1,000 up and dollars below."""
+    m_k = re.search(r'(?:under|below|less than|within|max|budget(?: of)?)\s*([\$₹]|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)\s*k\b', t_low)
+    if m_k:
+        return float(m_k.group(2)) * 1000.0, ('USD' if m_k.group(1) == '$' else 'INR')
+    patterns = [
+        r'(?:under|below|less than|within|max|budget(?: of)?)\s*([\$₹]|rs\.?|inr)?\s*([\d,]+(?:\.\d{1,2})?)',
+        r'()([\d,]+(?:\.\d{1,2})?)\s*(?:dollars|bucks|rupees|rs|inr)',
+        r'([\$₹])\s*([\d,]+(?:\.\d{1,2})?)',
+    ]
+    for pat in patterns:
+        m = re.search(pat, t_low)
+        if not m:
+            continue
+        try:
+            val = float(m.group(2).replace(',', ''))
+        except ValueError:
+            continue
+        if val <= 0:
+            continue
+        symbol = m.group(1) or ''
+        tail = t_low[m.start():m.end() + 12]
+        if symbol == '$' or re.search(r'dollars?|bucks?|usd', tail):
+            cur = 'USD'
+        elif symbol in ('₹', 'rs', 'rs.', 'inr') or re.search(r'rupees?|\brs\b|inr', tail):
+            cur = 'INR'
+        else:
+            cur = 'INR' if val >= 1000 else 'USD'
+        return val, cur
+    return None
+
+
+# Words that may surround a "cheaper" / "better rated" request without naming a new product.
+FOLLOWUP_WORDS = set("""show me give find see some any the a an ones one options items products please them these those that this
+i want need something more less and or just only instead than for to it with of is are be can you could would like
+cheaper cheap lower price prices affordable budget friendly expensive too cost costs under below within max maximum around
+dollars dollar bucks rupees rupee rs inr usd better quality higher rating rated ratings reviews top""".split())
+
+
+def is_pure_followup(text: str) -> bool:
+    """True when a message only asks to refine the previous answer ("show me cheaper ones under $15"): once the
+    budget figure and the filler words are removed, no product word is left."""
+    t = re.sub(r'[\$₹]?\s*[\d,]+(?:\.\d+)?\s*k?\b', ' ', text.lower())
+    return all(w in FOLLOWUP_WORDS for w in re.findall(r"[a-z]+", t))
+
+
 class ConversationalAgent:
     # Optional LLM fallback for requests the keyword rules can't read: (message, categories) -> raw dict or None.
     parser = None
@@ -152,6 +208,7 @@ class ConversationalAgent:
             'category_id': None if is_category_switch else session.get('category_constraint'),
             'category_name': None,
             'max_budget': session.get('max_budget'),
+            'budget_currency': session.get('budget_currency'),
             'min_rating': session.get('min_rating', 0.0),
             'exclusions': set() if is_category_switch else set(session.get('exclusions', set())),
             'playstyle': None if is_category_switch else session.get('playstyle'),
@@ -161,24 +218,10 @@ class ConversationalAgent:
             'requested_count': extract_count(text)
         }
 
-        # 1. Budget extraction: handles 70k, ₹70,000, $50, etc.
-        m_k = re.search(r'(?:under|below|less than|within|max|budget(?: of)?)\s*(?:[\$₹]|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)\s*k\b', t_low)
-        if m_k:
-            constraints['max_budget'] = float(m_k.group(1)) * 1000.0
-        else:
-            budget_match = re.search(r'(?:under|below|less than|within|max|budget(?: of)?)\s*(?:[\$₹]|rs\.?|inr)?\s*([\d,]+(?:\.\d{1,2})?)', t_low)
-            if not budget_match:
-                budget_match = re.search(r'([\d,]+(?:\.\d{1,2})?)\s*(?:dollars|bucks|rupees|rs|inr)', t_low)
-            if not budget_match:
-                budget_match = re.search(r'[\$₹]\s*([\d,]+(?:\.\d{1,2})?)', t_low)
-            if budget_match:
-                val_str = budget_match.group(1).replace(',', '')
-                try:
-                    val = float(val_str)
-                    if val > 0:
-                        constraints['max_budget'] = val
-                except ValueError:
-                    pass
+        # 1. Budget extraction: handles 70k, ₹70,000, $50, etc., and remembers which currency was meant.
+        parsed_budget = parse_budget(t_low)
+        if parsed_budget:
+            constraints['max_budget'], constraints['budget_currency'] = parsed_budget
 
         # 2. Specific features
         if any(w in t_low for w in ['educational', 'stem', 'learning', 'science', 'robotics', 'microscope', 'experiment']):
@@ -230,6 +273,41 @@ class ConversationalAgent:
 
         return constraints
 
+    def describe_item(self, item_id: str, message: str, memory: UserMemory, session_id: str = "default") -> Optional[dict]:
+        """Answer about one catalog product (the product page's "Ask about it in chat"): its facts, why Recoza suggests
+        it and what to check, from catalog data only. Returns None for an unknown id."""
+        if item_id not in self.engine.items_meta:
+            return None
+        memory.add_query(message)
+        item = self.engine.get_item(item_id)
+        exp = self.explainer.explain_item(item, memory, {'query': ''})
+        item = {**item, 'explanation': exp}
+        name = item['title'].split(',')[0].strip()
+        # The card under the reply already shows price, rating and store; the text adds what the card does not:
+        # the written description and specs when the catalog has them, and why Recoza suggests it. Plain text, no markdown.
+        lines = [f"Here is what Recoza knows about {name}."]
+        if item.get('description'):
+            lines += ["", item['description']]
+        if item.get('specs'):
+            lines += ["", "Specs: " + item['specs'].replace(' | ', ', ') + "."]
+        lines += ["", exp['primary_reason']]
+        if exp.get('community_context'):
+            lines.append(exp['community_context'])
+        if exp.get('graph_path'):
+            lines.append(exp['graph_path'])
+        if exp.get('limitations'):
+            lines += ["", f"Check before buying: {exp['limitations']}"]
+        memory.update_session(session_id, last_recommended_items=[item], last_query=name)
+        return {
+            'reply': "\n".join(lines),
+            'items': [item],
+            'follow_up': True,  # about a product already chosen: never re-routed to web search
+            'clarification_needed': False,
+            'suggested_replies': ["Show cheaper options", "More like the first one", "Something different"],
+            'extracted_constraints': {},
+            'memory_summary': memory.to_dict(self.engine.item_to_comm),
+        }
+
     def process_message(self, message: str, memory: UserMemory, session_id: str = "default", preferences: dict = None,
                         refresh: bool = False) -> dict:
         """refresh=True re-runs `message` (the session's last query) with the session's current constraints,
@@ -246,8 +324,12 @@ class ConversationalAgent:
         # STEP 1: Conversational Follow-Up Intent Recognition
         # -------------------------------------------------------------
         is_short_msg = len(text.split()) <= 5
-        is_cheaper_request = any(p in t_low for p in ['cheaper', 'too expensive', 'lower price', 'budget friendly', 'less expensive', 'cost less']) and is_short_msg
-        is_quality_request = any(p in t_low for p in ['better quality', 'higher rating', 'more reviews']) and is_short_msg
+        # A refinement of the previous answer: short ("cheaper"), or longer but with nothing new to search for
+        # ("show me cheaper ones under $15" keeps the earlier STEM robots, only the budget changes).
+        has_context = bool(session.get('last_query') or last_items)
+        is_refinement_text = is_short_msg or (has_context and len(text.split()) <= 12 and is_pure_followup(text))
+        is_cheaper_request = any(p in t_low for p in ['cheaper', 'too expensive', 'lower price', 'budget friendly', 'less expensive', 'cost less']) and is_refinement_text
+        is_quality_request = any(p in t_low for p in ['better quality', 'higher rating', 'more reviews']) and is_refinement_text
         is_similar_request = any(p in t_low for p in ['something similar', 'similar items', 'more like this', 'like the first', 'like the second', 'more like'])
         is_remove_request = any(p in t_low for p in ['remove that', 'remove option', 'don\'t like option', 'not that one', 'dismiss that', 'don\'t show this'])
         is_why_request = any(p in t_low for p in ['why did you recommend', 'why this', 'explain why', 'reason for this', 'how does this match'])
@@ -263,18 +345,28 @@ class ConversationalAgent:
         reply_prefix = None
         
         if is_cheaper_request:
+            explicit = parse_budget(t_low)
             curr_budget = session.get('max_budget')
-            if curr_budget and curr_budget > 1000:
-                new_budget = max(40000.0, round(curr_budget * 0.85, -3))
-                session['max_budget'] = new_budget
-                memory.update_session(session_id, max_budget=new_budget)
-                reply_prefix = f"Lowered the budget to **₹{new_budget:,.0f}**. Here's what fits:"
+            curr_cur = session.get('budget_currency') or ('INR' if curr_budget and curr_budget >= 1000 else 'USD')
+            if not curr_budget:
+                # No budget yet: "cheaper" means cheaper than the dearest product just shown, in its own currency.
+                shown = [it for it in last_items if it.get('price') is not None]
+                if shown:
+                    top = max(shown, key=lambda it: it.get('price_usd') or 0)
+                    curr_budget, curr_cur = top['price'], top.get('price_currency', 'USD')
+            if explicit:
+                # "cheaper ones under $15": the user named the new limit, so use it as given.
+                new_budget, new_cur = explicit
+                reply_prefix = f"Showing options under **{fmt_money(new_budget, new_cur)}**. Here's what fits:"
+            elif curr_cur == 'INR' and curr_budget:
+                new_budget, new_cur = max(1000.0, round(curr_budget * 0.85, -2)), 'INR'
+                reply_prefix = f"Lowered the budget to **{fmt_money(new_budget, new_cur)}**. Here's what fits:"
             else:
                 curr_budget = curr_budget or 50.0
-                new_budget = max(15.0, round(curr_budget * 0.70, 2))
-                session['max_budget'] = new_budget
-                memory.update_session(session_id, max_budget=new_budget)
-                reply_prefix = f"Lowered the budget to **${new_budget:.2f}**. Here's what fits:"
+                new_budget, new_cur = max(5.0, round(curr_budget * 0.70, 2)), 'USD'
+                reply_prefix = f"Lowered the budget to **{fmt_money(new_budget, new_cur)}**. Here's what fits:"
+            session['max_budget'], session['budget_currency'] = new_budget, new_cur
+            memory.update_session(session_id, max_budget=new_budget, budget_currency=new_cur)
             
         elif is_quality_request:
             session['min_rating'] = 4.8
@@ -413,6 +505,7 @@ class ConversationalAgent:
 
         if constraints['max_budget'] is not None:
             session['max_budget'] = constraints['max_budget']
+            session['budget_currency'] = constraints.get('budget_currency') or ('INR' if constraints['max_budget'] >= 1000 else 'USD')
         if constraints['min_rating'] > 0:
             session['min_rating'] = constraints['min_rating']
         if constraints['exclusions']:
@@ -428,6 +521,7 @@ class ConversationalAgent:
         # -------------------------------------------------------------
         target_cid = session.get('category_constraint')
         target_budget = session.get('max_budget')
+        budget_cur = session.get('budget_currency') or ('INR' if target_budget and target_budget >= 1000 else 'USD')
         min_rat = session.get('min_rating', 0.0)
         excl_list = list(session.get('exclusions', set()))
         domain_type = session.get('domain_type')
@@ -438,8 +532,8 @@ class ConversationalAgent:
 
         # For follow-ups like "Only educational ones" or "Show five options", reuse prior substantive query if message is brief
         query_text = text
-        if ((is_edu_refinement or is_count_request or is_cheaper_request or is_quality_request) and len(text.split()) <= 4) \
-                or is_exclusion_refinement or is_category_ban_request:
+        if ((is_edu_refinement or is_count_request) and len(text.split()) <= 4) \
+                or is_cheaper_request or is_quality_request or is_exclusion_refinement or is_category_ban_request:
             if session.get('last_query'):
                 query_text = session['last_query']
 
@@ -458,6 +552,7 @@ class ConversationalAgent:
             is_educational=is_edu,
             is_building=is_bld,
             target_audience=session.get('target_audience'),
+            budget_currency=budget_cur if target_budget else None,
             **preference_weights(preferences)
         )
 
@@ -473,6 +568,7 @@ class ConversationalAgent:
                     'query': query_text,
                     'category': TYPE_NAMES.get(target_cid, ''),
                     'max_budget': target_budget,
+                    'budget_currency': budget_cur,
                     'domain_type': domain_type,
                     'is_educational': is_edu,
                     'is_building': is_bld,
@@ -492,7 +588,9 @@ class ConversationalAgent:
             if is_bld:
                 criteria_parts.append("Building/Construction mechanics")
             if target_budget:
-                criteria_parts.append(f"Budget <= ${target_budget:.2f}")
+                criteria_parts.append(f"Budget <= {fmt_money(target_budget, budget_cur)}")
+            if session.get('target_audience'):
+                criteria_parts.append(f"For: {session['target_audience']}")
             if min_rat > 0:
                 criteria_parts.append(f"Rating >= {min_rat} stars")
             criteria_desc = ", ".join(criteria_parts) if criteria_parts else f"'{text}'"
@@ -507,6 +605,18 @@ class ConversationalAgent:
                     "Useful gift for someone who loves photography",
                     "Cooperative family board games"
                 ],
+                # The active filters are shown even when nothing matched, so the user can remove the one that is too strict.
+                'extracted_constraints': {
+                    'domain_type': domain_type,
+                    'category': TYPE_NAMES.get(target_cid),
+                    'is_educational': is_edu,
+                    'is_building': is_bld,
+                    'max_budget': target_budget,
+                    'budget_currency': budget_cur if target_budget else None,
+                    'min_rating': min_rat,
+                    'exclusions': excl_list,
+                    'target_audience': session.get('target_audience')
+                },
                 'memory_summary': memory.to_dict(self.engine.item_to_comm)
             }
 
@@ -526,7 +636,10 @@ class ConversationalAgent:
         # -------------------------------------------------------------
         cat_name = TYPE_NAMES.get(target_cid)
         if target_budget:
-            budget_str = f" under ₹{target_budget:,.0f}" if target_budget >= 1000 else f" under ${target_budget:,.0f}"
+            budget_str = f" under {fmt_money(target_budget, budget_cur)}"
+            if budget_cur == 'USD' and domain_type in CURATED_INR_DOMAINS:
+                # these items are priced in rupees: say what the dollar budget was compared as
+                budget_str += f" (about ₹{target_budget * usd_inr_rate():,.0f} at ≈₹{usd_inr_rate():g} per $)"
         else:
             budget_str = ""
 
@@ -578,6 +691,7 @@ class ConversationalAgent:
                 'is_educational': is_edu,
                 'is_building': is_bld,
                 'max_budget': target_budget,
+                'budget_currency': budget_cur if target_budget else None,
                 'min_rating': min_rat,
                 'exclusions': excl_list,
                 'target_audience': session.get('target_audience')

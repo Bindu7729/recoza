@@ -107,7 +107,7 @@ export function SavedItemsView({ user, tab, onTabChange, onStartChat, onOpenItem
         ) : visible.length === 0 ? (
           <p className="py-12 text-center text-sm text-faint">No saved products match “{query}”.</p>
         ) : (
-          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {visible.map((item, i) => {
               const shop = primaryShopLink(item.title, item.item_id)
               return (

@@ -2,7 +2,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import { ArrowLeft, ArrowRight, KeyRound, MailCheck } from 'lucide-react'
-import { requestPasswordReset, resetPassword } from '../../api'
+import { fetchAuthConfig, requestPasswordReset, resetPassword } from '../../api'
 import { useAuth } from '../../app/auth'
 import { buttonClass } from '../../landing/motion'
 import { AuthHeading, AuthLayout, Field, Notice, PasswordField, StrengthMeter } from './AuthPage'
@@ -37,6 +37,9 @@ export function ForgotPasswordPage() {
   const [loading, setLoading] = useState(false)
   const [sentTo, setSentTo] = useState('')
   const [wait, setWait] = useState(0)
+  // null while checking. Resetting by email needs Supabase; without it the server answers 501, so say that up front.
+  const [available, setAvailable] = useState<boolean | null>(null)
+  useEffect(() => { fetchAuthConfig().then(c => setAvailable(c.password_reset)) }, [])
 
   useEffect(() => {
     if (!wait) return
@@ -62,6 +65,18 @@ export function ForgotPasswordPage() {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address)) return setFieldError('Enter a valid email address.')
     setFieldError(undefined)
     send(address)
+  }
+
+  if (available === false) {
+    return (
+      <AuthLayout>
+        <AuthHeading title="Password reset isn't available">
+          This server isn&rsquo;t set up to send reset emails, so there is no link to send. Sign in with the password you have,
+          or create a new account.
+        </AuthHeading>
+        <BackToSignIn />
+      </AuthLayout>
+    )
   }
 
   if (sentTo) {

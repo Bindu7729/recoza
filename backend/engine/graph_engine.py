@@ -7,9 +7,43 @@ and metadata querying.
 import os
 import re
 import json
+import itertools
+from typing import Dict
 from collections import defaultdict
 import pandas as pd
 import networkx as nx
+
+# Catalog prices are in USD (most toys) or INR (the curated laptops, movies, creator gear and audio items).
+# The rate is only used to compare a budget typed in one currency with an item priced in the other, and to sort
+# a mixed list; it is approximate and can be set with the USD_INR_RATE environment variable.
+DEFAULT_USD_INR = 83.0
+
+
+def usd_inr_rate() -> float:
+    try:
+        rate = float(os.environ.get("USD_INR_RATE", "") or DEFAULT_USD_INR)
+    except ValueError:
+        return DEFAULT_USD_INR
+    return rate if rate > 0 else DEFAULT_USD_INR
+
+
+def convert_price(value, source: str, target: str):
+    """`value` in currency `source` expressed in `target` (USD or INR); unchanged when they match or value is None."""
+    if value is None or source == target:
+        return value
+    return value * usd_inr_rate() if target == "INR" else value / usd_inr_rate()
+
+
+# Ratings: toys, laptops and gear use a 5-point scale; the curated movies carry IMDb scores out of 10.
+RATING_SCALE_BY_CATEGORY = {"Movies & Entertainment": 10.0}
+
+
+def rating_scale_for(category) -> float:
+    return RATING_SCALE_BY_CATEGORY.get(category or "Toys & Games", 5.0)
+
+# Users who reviewed more than this many distinct products are bulk reviewers: pairing everything they touched
+# says nothing about what is bought together, so they don't add co-occurrence edges.
+MAX_COOCCURRENCE_USER_ITEMS = 100
 
 # What a product *is*, read from its title. The Louvain communities are groups of products bought together
 # (4 large mixed groups plus singletons), not categories, so they are never shown as a category name.
@@ -72,7 +106,7 @@ GAME_TITLE_PAT = re.compile(
 )
 GAME_STORES = {'ravensburger', 'epoch games', 'mattel games', 'hasbro gaming', 'thinkfun', 'banana panda', 'spin master games', 'pressman'}
 NON_GAME_PAT = re.compile(
-    r'\b(doll|barbie|plush|stuffed animal|monster truck|hot wheels|vehicle|truck|die-cast|baby|infant|teether|rattle|pool float|swimways|costume|cape|dress up)\b',
+    r'\b(doll|barbie|plush|stuffed animal|monster truck|hot wheels|vehicle|truck|die-cast|baby|infant|teether|rattle|pool float|swimways|costume|cape|dress up|stickers?|party favors?|goodie bags?|temporary tattoos?)\b',
     re.IGNORECASE
 )
 BUILDING_PAT = re.compile(
@@ -83,6 +117,79 @@ EDU_PAT = re.compile(
     r'\b(stem|science|robot|robotics|learn|learning|educat|educational|coding|microscope|circuit|planetarium|math|alphabet|chemistry|engineering|experiment|discovery)\b',
     re.IGNORECASE
 )
+
+# Recommended ages, read from the title ("Age 6+ Months", "Ages 3-5", "for 8 year olds"). The catalog has no age
+# field, so titles are the only source; items whose title states no age are reported as unknown, never guessed.
+_NUM = r"(\d{1,2})"
+AGE_MONTHS_PAT = re.compile(_NUM + r"\s*(?:\+|-\s*\d{1,2})?\s*(?:months?|mos?)\b", re.IGNORECASE)
+AGE_RANGE_PAT = re.compile(r"\bages?\s*:?\s*" + _NUM + r"\s*(?:-|–|to)\s*" + _NUM + r"(?!\d)(?:\s*(?:years?|yrs?))?", re.IGNORECASE)
+AGE_MIN_PAT = re.compile(r"\bages?\s*:?\s*" + _NUM + r"(?!\d)", re.IGNORECASE)
+# One age or a list of them ("5 years", "3 4 5 Years", "3, 4 & 5 yrs"): the list's smallest number is the youngest child it is for.
+AGE_YEARS_PAT = re.compile(r"\b((?:\d{1,2}\s*(?:,|&|and)?\s+)*\d{1,2})\s*\+?\s*(?:years?|yrs?)(?:[- ]olds?)?\b", re.IGNORECASE)
+AGE_FOR_PAT = re.compile(r"\bfor\s+" + _NUM + r"\s*(?:-|–|to)?\s*(?:\d{1,2})?\s*(?:years?|yrs?)", re.IGNORECASE)
+INFANT_PAT = re.compile(r"\b(baby|babies|infants?|newborns?|toddlers?|teethers?|teething|rattles?|crib|bath toys?)\b", re.IGNORECASE)
+
+
+def age_profile(title: str) -> dict:
+    """{'min_months', 'max_months', 'infant'}: the age range a title states (None when it states none)."""
+    title = title or ""
+    min_m = max_m = None
+    m = AGE_MONTHS_PAT.search(title)
+    if m:
+        min_m = int(m.group(1))
+    else:
+        r = AGE_RANGE_PAT.search(title)
+        if r:
+            lo, hi = int(r.group(1)), int(r.group(2))
+            if lo <= hi <= 18:
+                min_m, max_m = lo * 12, hi * 12
+        if min_m is None:
+            for pat in (AGE_MIN_PAT, AGE_FOR_PAT, AGE_YEARS_PAT):
+                y = pat.search(title)
+                ages = [int(n) for n in re.findall(r"\d{1,2}", y.group(1))] if y else []
+                ages = [a for a in ages if 0 < a <= 18]
+                if ages:
+                    min_m = min(ages) * 12
+                    break
+    return {"min_months": min_m, "max_months": max_m, "infant": bool(INFANT_PAT.search(title))}
+
+
+def fits_audience(title: str, audience: str) -> bool:
+    """Whether a toy suits the chosen audience. Only a stated age or an infant/toddler word can rule a toy out:
+    a title that says nothing about age stays in (it can't be shown unsuitable)."""
+    if not audience:
+        return True
+    p = age_profile(title)
+    lo, hi, infant = p["min_months"], p["max_months"], p["infant"]
+    if audience == 'Kids (8-12)':
+        if lo is not None and lo < 48:      # "Age 6+ Months", "Ages 2 and up", "3 years+": made for younger children
+            return False
+        if hi is not None and hi < 8 * 12:  # "Ages 3-5"
+            return False
+        return not (infant and (lo is None or lo < 96))
+    if audience == 'Toddlers & Preschool':
+        return not (lo is not None and lo >= 72)  # "6 and up" and older is not preschool
+    if audience == 'Family & Multi-generational':
+        return not (infant and (lo is None or lo < 48)) and not (lo is not None and lo < 24)
+    if audience == 'Adults & Collectors':
+        return not (infant or (lo is not None and lo < 60))
+    return True
+
+
+MOJIBAKE_PAT = re.compile(r"[\u00c2\u00c3\u00e2][\u0080-\u00ff\u0152-\u0178\u2013-\u203a\u20ac\u2122]")
+
+
+def clean_text(text: str) -> str:
+    """Repairs source-text damage without changing what the text says: UTF-8 that was read as Windows-1252
+    ("â€“" for an en dash) and inch marks typed as two quotes (12'' or 16"")."""
+    if MOJIBAKE_PAT.search(text):
+        try:
+            text = text.encode('cp1252').decode('utf-8')
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            pass
+    text = re.sub(r"(\d)\s*''", r'\1"', text)
+    return text.replace('""', '"')
+
 
 class GraphEngine:
     def __init__(self, data_dir: str):
@@ -116,7 +223,12 @@ class GraphEngine:
             raise FileNotFoundError(f"Metadata not found at {self.metadata_path}")
         with open(self.metadata_path, 'r', encoding='utf-8') as f:
             self.items_meta = json.load(f)
-            
+
+        for data in self.items_meta.values():
+            for field in ('title', 'store', 'description', 'specs'):
+                if isinstance(data.get(field), str):
+                    data[field] = clean_text(data[field])
+
         for it, data in self.items_meta.items():
             cat = data.get('category', 'Toys & Games')
             store = data.get('store', 'Unknown')
@@ -144,15 +256,59 @@ class GraphEngine:
         for it, tid in self.item_type.items():
             if tid is not None:
                 self.type_to_items[tid].append(it)
-        self.community_labels = {}
+        self.community_labels = self._build_community_labels()
+
+    def _build_community_labels(self) -> dict:
+        """One label per bought-together group, made of its top brands. Large groups often share the same top brands
+        in a different order ("LEGO · Fisher-Price" twice), and two identical labels in Insights or Discover read like
+        a bug, so a group that collides is relabelled by the brands it is most distinctive for (its share of that
+        brand's items), then by its commonest product type, then by its number."""
+        per_comm: Dict[int, Dict[str, int]] = {}
+        total: Dict[str, int] = defaultdict(int)
         for cid, items in self.comm_to_items.items():
-            stores = defaultdict(int)
+            stores: Dict[str, int] = defaultdict(int)
             for it in items:
-                s = self.items_meta.get(it, {}).get('store')
-                if s and s != 'Unknown':
-                    stores[s] += 1
-            top = sorted(stores, key=stores.get, reverse=True)[:3]
-            self.community_labels[cid] = " · ".join(top) if top else "Mixed brands"
+                st = self.items_meta.get(it, {}).get('store')
+                if st and st != 'Unknown':
+                    stores[st] += 1
+                    total[st] += 1
+            per_comm[cid] = stores
+
+        def by_count(cid):
+            return sorted(per_comm[cid], key=lambda b: (-per_comm[cid][b], b))[:3]
+
+        def by_distinct(cid):
+            return sorted(per_comm[cid], key=lambda b: (-(per_comm[cid][b] ** 2 / total[b]), b))[:3]
+
+        picked = {cid: by_count(cid) for cid in per_comm}
+        for rule in (by_distinct,):
+            groups = defaultdict(list)
+            for cid, brands in picked.items():
+                groups[frozenset(brands)].append(cid)
+            for same in groups.values():
+                if len(same) > 1:
+                    for cid in same:
+                        picked[cid] = rule(cid)
+
+        labels = {cid: " · ".join(b) if b else "Mixed brands" for cid, b in picked.items()}
+        groups = defaultdict(list)
+        for cid, label in labels.items():
+            groups[frozenset(label.split(" · "))].append(cid)
+        for same in groups.values():
+            if len(same) < 2:
+                continue
+            for cid in same:
+                kinds: Dict[str, int] = defaultdict(int)
+                for it in self.comm_to_items[cid]:
+                    kinds[self.get_type_name(it)] += 1
+                kind = max(kinds, key=lambda k: (kinds[k], k)) if kinds else ''
+                labels[cid] = f"{labels[cid]} ({kind.lower()})" if kind else labels[cid]
+        seen: Dict[str, int] = {}
+        for cid in sorted(labels):
+            seen[labels[cid]] = seen.get(labels[cid], 0) + 1
+            if seen[labels[cid]] > 1:
+                labels[cid] = f"{labels[cid]} #{seen[labels[cid]]}"
+        return labels
 
     def _load_interactions_and_graph(self):
         if not os.path.exists(self.interactions_path):
@@ -160,32 +316,32 @@ class GraphEngine:
         
         df = pd.read_csv(self.interactions_path)
         item_users = defaultdict(set)
-        
-        for _, row in df.iterrows():
-            asin = str(row['parent_asin'])
-            uid = str(row['user_id'])
+        user_items = defaultdict(set)
+
+        for asin, uid in zip(df['parent_asin'].astype(str), df['user_id'].astype(str)):
             item_users[asin].add(uid)
+            user_items[uid].add(asin)
             self.item_pop[asin] += 1
-            
-        train_items = list(item_users.keys())
-        for it in train_items:
+
+        for it in item_users:
             self.item_graph.add_node(it)
-            
-        # Build co-occurrence graph & Jaccard similarity
-        for i in range(len(train_items)):
-            it1 = train_items[i]
-            u1 = item_users[it1]
-            for j in range(i + 1, min(i + 60, len(train_items))): # maintain dense neighborhood
-                it2 = train_items[j]
-                u2 = item_users[it2]
-                inter = len(u1.intersection(u2))
-                if inter > 0:
-                    union = len(u1.union(u2))
-                    jacc = inter / union
-                    self.item_graph.add_edge(it1, it2, weight=inter)
-                    self.sim_matrix[it1][it2] = jacc
-                    self.sim_matrix[it2][it1] = jacc
-                    
+
+        # Co-occurrence graph & Jaccard similarity, from the users' own baskets. Every pair of products bought by
+        # the same user is an edge, whatever order the CSV lists them in (an earlier version only compared each
+        # product with the next 59 rows of the file, which dropped real pairs and kept order-dependent ones).
+        shared = defaultdict(int)
+        for items in user_items.values():
+            if len(items) < 2 or len(items) > MAX_COOCCURRENCE_USER_ITEMS:
+                continue
+            for a, b in itertools.combinations(sorted(items), 2):
+                shared[(a, b)] += 1
+        for (a, b), inter in shared.items():
+            union = len(item_users[a]) + len(item_users[b]) - inter
+            jacc = inter / union
+            self.item_graph.add_edge(a, b, weight=inter)
+            self.sim_matrix[a][b] = jacc
+            self.sim_matrix[b][a] = jacc
+
         self.num_edges = self.item_graph.number_of_edges()
 
     def is_game(self, item_id_or_meta) -> bool:
@@ -199,6 +355,13 @@ class GraphEngine:
         if GAME_TITLE_PAT.search(title):
             return True
         return False
+
+    def fits_audience(self, item_id_or_meta, audience) -> bool:
+        """Target-audience check for toys and games; the curated laptops, movies and gear carry no age range."""
+        if not audience or self._source_category(item_id_or_meta) != 'Toys & Games':
+            return True
+        meta = item_id_or_meta if isinstance(item_id_or_meta, dict) else self.items_meta.get(item_id_or_meta, {})
+        return fits_audience(meta.get('title', ''), audience)
 
     def is_toy(self, item_id_or_meta) -> bool:
         if self._source_category(item_id_or_meta) != 'Toys & Games':
@@ -255,6 +418,14 @@ class GraphEngine:
         """Plain label for a bought-together group: its top brands ("LEGO · Melissa & Doug · Fisher-Price")."""
         return self.community_labels.get(cid, "Mixed brands")
 
+    def list_communities(self, min_size: int = 20) -> list:
+        """Browsable bought-together groups, largest first: id, brand label and how many catalog items it holds."""
+        sizes: Dict[int, int] = {}
+        for cid in self.item_to_comm.values():
+            sizes[cid] = sizes.get(cid, 0) + 1
+        return [{"community_id": int(cid), "label": self.get_community_name(cid), "size": n}
+                for cid, n in sorted(sizes.items(), key=lambda kv: -kv[1]) if n >= min_size and cid >= 0]
+
     def get_type_name(self, item_id: str) -> str:
         return TYPE_NAMES.get(self.item_type.get(item_id), GENERAL_TYPE)
 
@@ -277,20 +448,20 @@ class GraphEngine:
         else:
             price_formatted = "Price unavailable"
         
-        # Image URL
-        # The ASIN image pattern only works for older listings; for items the dataset never described it returns
-        # a 1x1 GIF (or hangs), so don't guess one for them.
-        # Curated items (LAP_…, MOV_…) aren't on Amazon at all, and have no photo rather than a stock one.
+        # Image URL: only a photo the catalog actually holds. An earlier version guessed
+        # images-na.ssl-images-amazon.com/images/P/<ASIN>.01...; for listings newer than the old image service that
+        # URL answers with a 1x1 GIF (or someone else's product), so a missing image stays missing and the page
+        # shows its own placeholder. Curated items (LAP_..., MOV_...) aren't on Amazon and have no photo either.
         placeholder_title = meta.get('title', '').startswith('Toy Item ') or not meta.get('title')
-        is_asin = bool(re.fullmatch(r"B0[A-Z0-9]{8}", item_id))
-        image_url = meta.get('image') or meta.get('image_url') or (
-            f"https://images-na.ssl-images-amazon.com/images/P/{item_id}.01._SX300_SCLZZZZZZZ_.jpg"
-            if is_asin and not placeholder_title else None)
-        
+        image_url = meta.get('image') or meta.get('image_url') or None
+
         # Items the dataset never described carry a placeholder title and made-up numbers (4.0 stars,
         # 10 reviews, store "Unknown"). Report those as missing instead of passing them on as facts.
         placeholder = placeholder_title
         store = meta.get('store')
+        currency = meta.get('price_currency', 'USD')
+        scale = rating_scale_for(meta.get('category'))
+        avg = None if placeholder else meta.get('average_rating')
         return {
             'item_id': item_id,
             'title': meta.get('title') or f"Item {item_id}",
@@ -299,10 +470,13 @@ class GraphEngine:
             'type_id': self.item_type.get(item_id),
             'cluster_name': cluster_name,
             'store': None if placeholder or store in (None, '', 'Unknown') else store,
-            'average_rating': None if placeholder else meta.get('average_rating'),
+            'average_rating': avg,
+            'rating_scale': scale,  # 5 for most items, 10 for the IMDb-scored movies
+            'rating_5': None if avg is None else round(avg * 5.0 / scale, 2),  # comparable across categories
             'rating_number': None if placeholder else meta.get('rating_number'),
             'price': price_val,
-            'price_currency': meta.get('price_currency', 'USD'),
+            'price_currency': currency,
+            'price_usd': None if price_val is None else round(convert_price(price_val, currency, 'USD'), 2),
             'price_formatted': price_formatted,
             'specs': meta.get('specs', ''),
             'description': meta.get('description', ''),
@@ -343,7 +517,9 @@ class GraphEngine:
         domain_type: str = None,
         is_educational: bool = False,
         is_building: bool = False,
-        sort: str = 'relevance'
+        sort: str = 'relevance',
+        budget_currency: str = None,
+        audience: str = None
     ) -> dict:
         results = []
         q_lower = query.lower().strip() if query else ""
@@ -356,8 +532,9 @@ class GraphEngine:
             store = (meta.get('store') or '').lower()
             cid = self.item_to_comm.get(item_id, -1)
             cluster_name = self.get_type_name(item_id).lower()
-            rating = meta.get('average_rating', 0.0)
-            
+            # min_rating is on the 5-point scale; the IMDb-scored movies are converted to it.
+            rating = (meta.get('average_rating') or 0.0) * 5.0 / rating_scale_for(meta.get('category'))
+
             # Domain-level filtering
             if domain_type == 'games' and not self.is_game(meta):
                 continue
@@ -406,14 +583,19 @@ class GraphEngine:
                     
             if community_id is not None and cid != community_id:
                 continue
-                
+
+            if audience and not self.fits_audience(meta, audience):
+                continue
+
             if rating < min_rating:
                 continue
-                
-            # Filter by max price if specified and item has price
+
+            # Filter by max price if specified and item has price. The budget is in `budget_currency` (guessed from
+            # its size when not given: 1,000 or more is rupees); an item priced in the other currency is converted.
             raw_p = meta.get('price', None)
             if max_price is not None and raw_p is not None:
-                if float(raw_p) > max_price:
+                b_cur = budget_currency or ('INR' if max_price >= 1000 else 'USD')
+                if convert_price(float(raw_p), meta.get('price_currency', 'USD'), b_cur) > max_price:
                     continue
 
             it_data = self.get_item(item_id)
@@ -421,16 +603,18 @@ class GraphEngine:
             results.append(it_data)
             
         # Sort by match_score first, then popularity, then rating
-        results.sort(key=lambda x: (x.get('text_match_score', 0), x['popularity'], x['average_rating'] or 0), reverse=True)
+        results.sort(key=lambda x: (x.get('text_match_score', 0), x['popularity'], x['rating_5'] or 0), reverse=True)
         # Discover's sort menu. Python's sort is stable, so ties keep the relevance order above.
         if sort == 'rating':
-            results.sort(key=lambda x: ((x['average_rating'] or 0) if (x['rating_number'] or 0) >= 20 else 0,
+            # 5-point equivalent, so a 10-point movie score isn't ranked above every toy
+            results.sort(key=lambda x: ((x['rating_5'] or 0) if (x['rating_number'] or 0) >= 20 else 0,
                                         x['rating_number'] or 0), reverse=True)
         elif sort == 'reviews':
             results.sort(key=lambda x: x['rating_number'] or 0, reverse=True)
         elif sort in ('price_low', 'price_high'):
+            # compared in dollars: the rupee-priced items would otherwise all sort as thousands of dollars
             priced = [r for r in results if r['price'] is not None]
-            priced.sort(key=lambda x: x['price'], reverse=sort == 'price_high')
+            priced.sort(key=lambda x: x['price_usd'], reverse=sort == 'price_high')
             results = priced + [r for r in results if r['price'] is None]  # unpriced last either way
         total = len(results)
         paginated = results[offset: offset + limit]

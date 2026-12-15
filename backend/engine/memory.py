@@ -11,7 +11,10 @@ class UserMemory:
     def __init__(self, user_id: str = "guest", decay_factor: float = 0.85):
         self.user_id = user_id
         self.decay_factor = decay_factor
-        self.history = []  # list of dicts: {'item_id': str, 'timestamp': float, 'title': str}
+        self.history = []  # real interactions only: {'item_id': str, 'timestamp': float, 'title': str}
+        # Items picked to stand for the interests chosen in onboarding/Settings. They steer ranking for a new user,
+        # but are not things the user did, so they never appear in history, Insights or "in your history" reasons.
+        self.interest_seeds = []  # list of dicts: {'item_id': str, 'interest': str}
         self.liked_items = set()
         self.disliked_items = set()
         self.saved_items = set()
@@ -38,6 +41,7 @@ class UserMemory:
         """Long-term memory only; short-term session state is deliberately not persisted."""
         return {
             'history': self.history[-500:],
+            'interest_seeds': list(self.interest_seeds),
             'liked_items': sorted(self.liked_items),
             'disliked_items': sorted(self.disliked_items),
             'saved_items': sorted(self.saved_items),
@@ -49,6 +53,7 @@ class UserMemory:
     def from_state(cls, user_id: str, state: dict, decay_factor: float = 0.85) -> 'UserMemory':
         mem = cls(user_id, decay_factor)
         mem.history = list(state.get('history', []))
+        mem.interest_seeds = list(state.get('interest_seeds', []))
         mem.liked_items = set(state.get('liked_items', []))
         mem.disliked_items = set(state.get('disliked_items', []))
         mem.saved_items = set(state.get('saved_items', []))
@@ -67,6 +72,10 @@ class UserMemory:
                 sess['exclusions'].update(v)
             else:
                 sess[k] = v
+
+    def set_interest_seeds(self, seeds: list):
+        """Replaces the seeds with one {'item_id', 'interest'} entry per chosen interest."""
+        self.interest_seeds = [{'item_id': s['item_id'], 'interest': s.get('interest', '')} for s in seeds]
 
     def add_interaction(self, item_id: str, title: str = ""):
         self.history.append({
@@ -112,13 +121,21 @@ class UserMemory:
                 'timestamp': time.time()
             })
 
-    def get_weighted_history(self) -> dict:
+    SEED_WEIGHT = 0.5  # an interest seed counts like an interaction a few steps back
+
+    def get_weighted_history(self, include_seeds: bool = True) -> dict:
         """
         Calculates exponential recency decay w_t = (0.85) ** (n - 1 - idx)
         with positive feedback boost (+50%) and negative suppression.
+        include_seeds adds the onboarding interest seeds (ranking uses them; Insights and explanations don't),
+        below any real interaction with the same item.
         """
         n = len(self.history)
         weighted = {}
+        if include_seeds:
+            for seed in self.interest_seeds:
+                if seed['item_id'] not in self.disliked_items:
+                    weighted[seed['item_id']] = self.SEED_WEIGHT
         for idx, entry in enumerate(self.history):
             it = entry['item_id']
             if it in self.disliked_items:
@@ -129,8 +146,8 @@ class UserMemory:
             weighted[it] = base_w
         return weighted
 
-    def get_community_affinity(self, item_to_comm: dict) -> dict:
-        weighted_hist = self.get_weighted_history()
+    def get_community_affinity(self, item_to_comm: dict, include_seeds: bool = True) -> dict:
+        weighted_hist = self.get_weighted_history(include_seeds=include_seeds)
         comm_weights = defaultdict(float)
         total_w = sum(weighted_hist.values()) + 1e-6
         
@@ -142,8 +159,8 @@ class UserMemory:
         return {cid: round(w / total_w, 4) for cid, w in comm_weights.items()}
 
     def to_dict(self, item_to_comm: dict = None) -> dict:
-        weighted = self.get_weighted_history()
-        affinity = self.get_community_affinity(item_to_comm) if item_to_comm else {}
+        weighted = self.get_weighted_history(include_seeds=False)
+        affinity = self.get_community_affinity(item_to_comm, include_seeds=False) if item_to_comm else {}
         return {
             'user_id': self.user_id,
             'history_count': len(self.history),
@@ -154,5 +171,6 @@ class UserMemory:
             'feedback_events': len(self.feedback_log),
             'decay_factor': self.decay_factor,
             'community_affinity': affinity,
+            'interest_seed_count': len(self.interest_seeds),
             'weighted_history_summary': {it: round(w, 3) for it, w in list(weighted.items())[-5:]}
         }

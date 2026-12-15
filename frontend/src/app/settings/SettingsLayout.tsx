@@ -50,7 +50,7 @@ export function SettingsLayout() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 md:px-8 pt-6 pb-12 md:pt-10 lg:grid lg:grid-cols-[16rem_1fr] lg:gap-12">
-      <nav aria-label="Settings" className="mb-6 lg:mb-0 lg:sticky lg:top-10 lg:self-start">
+      <nav aria-label="Settings" className="mb-6 lg:mb-0 lg:sticky lg:top-10 lg:max-h-[calc(100dvh-5rem)] lg:self-start lg:overflow-y-auto lg:overscroll-contain">
         <p className="eyebrow hidden lg:block px-4 mb-3">Settings</p>
         {/* Same language as the app sidebar: soft background and a sliding rust bar for the current section.
             Phones: a scrolling row of pills. */}

@@ -11,6 +11,9 @@ export type Answer = {
   webSources?: WebSource[]
 }
 
+/** Rows the landing widgets render. */
+export const DEMO_ROWS = 3
+
 const cache = new Map<string, Promise<Answer>>()
 const guestId = `landing_${Math.random().toString(36).slice(2, 10)}`
 
@@ -21,11 +24,15 @@ const guestId = `landing_${Math.random().toString(36).slice(2, 10)}`
 export function askEngine(message: string, mode: 'products' | 'full' = 'products'): Promise<Answer> {
   const key = `${mode}:${message.trim().toLowerCase()}`
   if (!cache.has(key)) {
+    // The demo is anonymous even in a browser that is signed in: no cookie is sent (credentials: 'omit') and `demo`
+    // tells the server to answer as a guest too, so landing questions never reach the signed-in user's history.
+    // count: the widgets show three rows, so the engine is asked for three and its own "N picks" text matches.
     const request = fetch('/api/chat', {
       method: 'POST',
+      credentials: 'omit',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        user_id: guestId, session_id: `${guestId}_${cache.size}`, message, skip_llm: mode === 'products',
+        user_id: guestId, session_id: `${guestId}_${cache.size}`, message, skip_llm: mode === 'products', demo: true, count: DEMO_ROWS,
       }),
     }).then(async res => {
       if (res.status === 429) throw new Error('The demo is busy. Wait a minute, or sign in to keep going.')

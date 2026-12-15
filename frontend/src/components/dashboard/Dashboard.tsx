@@ -27,7 +27,6 @@ import {
 } from '../../types'
 import {
   submitFeedback,
-  fetchSavedItems,
   toggleSavedItem,
   fetchChatSession,
   saveChatSession,
@@ -48,9 +47,15 @@ interface DashboardProps {
   sessionId?: string
   initialPrompt?: string
   onClearInitialPrompt?: () => void
+  /** Product (catalog id) the prompt is about: the server answers about that exact product ("Ask about it in chat"). */
+  initialAboutItemId?: string
+  /** True when this account already has saved chats: the greeting says "Welcome back" only then. */
+  returning?: boolean
   onSessionCreated: (sessionId: string) => void
   onNewChat: () => void
-  onSavedChanged: () => void
+  /** Saved items live in the app shell (one request, shared by every page); the chat only reads and updates them. */
+  savedItemIds: Set<string>
+  onSavedChange: (itemId: string, saved: boolean) => void
   onOpenItemDetail: (item: Item) => void
   onOpenMobileNav: () => void
 }
@@ -66,7 +71,10 @@ function chipsFrom(c?: ChatConstraints): { key: string; label: string; value?: s
   if (c.category) chips.push({ key: 'category', label: c.category })
   if (c.is_educational) chips.push({ key: 'is_educational', label: 'Educational' })
   if (c.is_building) chips.push({ key: 'is_building', label: 'Building' })
-  if (c.max_budget) chips.push({ key: 'max_budget', label: c.max_budget >= 1000 ? `≤ ₹${Math.round(c.max_budget).toLocaleString('en-IN')}` : `≤ $${c.max_budget}` })
+  if (c.max_budget) {
+    const inr = (c.budget_currency ?? (c.max_budget >= 1000 ? 'INR' : 'USD')) === 'INR'
+    chips.push({ key: 'max_budget', label: inr ? `≤ ₹${Math.round(c.max_budget).toLocaleString('en-IN')}` : `≤ $${c.max_budget}` })
+  }
   if (c.min_rating) chips.push({ key: 'min_rating', label: `★ ${c.min_rating}+` })
   if (c.target_audience) chips.push({ key: 'target_audience', label: c.target_audience })
   for (const ex of c.exclusions || []) chips.push({ key: 'exclusion', label: `no ${ex}`, value: ex })
@@ -80,14 +88,28 @@ export const STARTERS = [
   { icon: Dices, label: 'Game night', prompt: 'Cooperative family board games & tabletop strategy' },
 ]
 
+/** The server removes at most this many replaced messages when it saves a retried exchange. */
+const MAX_SERVER_REPLACES = 10
+
+/** First message of a chat. It never lists what the catalog covers: the starter cards on the fresh screen do that. */
+const welcomeText = (name: string, returning: boolean) => {
+  const first = (name || '').trim().split(' ')[0] || 'there'
+  return returning
+    ? `Welcome back, ${first}. What are you looking for today? Tell me who it's for and roughly what you want to spend.`
+    : `Hi ${first}. Tell me what you're looking for: who it's for, what they like and roughly what you want to spend.`
+}
+
 export const Dashboard: React.FC<DashboardProps> = ({
   user,
   sessionId,
   initialPrompt,
+  initialAboutItemId,
+  returning = false,
   onClearInitialPrompt,
   onSessionCreated,
   onNewChat,
-  onSavedChanged,
+  savedItemIds,
+  onSavedChange,
   onOpenItemDetail,
   onOpenMobileNav
 }) => {
@@ -102,17 +124,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
     {
       id: 'welcome',
       sender: 'assistant',
-      text: `Welcome back, ${user.name}! I'm your Recoza conversational advisor. How can I guide your discovery today? You can ask for programming laptops under ₹70,000, top-rated movies, photography gifts, board games, or tech gear.`,
+      text: welcomeText(user.name, returning),
       timestamp: Date.now()
     }
   ])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
   const [statusText, setStatusText] = useState('')
-  const messagesEndRef = useRef<HTMLDivElement>(null)
+  const feedRef = useRef<HTMLDivElement>(null)
 
-  // User Memory & Saved items
-  const [savedItemIds, setSavedItemIds] = useState<Set<string>>(new Set())
   const [feedbackGiven, setFeedbackGiven] = useState<Record<string, 'like' | 'dislike'>>({})
 
   // Dislike reason modal state
@@ -125,25 +145,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [comparing, setComparing] = useState(false)
   useEffect(() => { setCompareIds([]); setComparing(false) }, [currentSessionId])
 
-  // 1. Load initial sessions, saved items, and preferences
-  useEffect(() => {
-    loadSavedItems()
-  }, [user.user_id])
-
-
-  const loadSavedItems = async () => {
-    try {
-      const data = await fetchSavedItems(user.user_id)
-      setSavedItemIds(new Set(data.items.map(it => it.item_id)))
-    } catch (err) {
-      console.error('Failed to load saved items:', err)
-    }
-  }
-
-
-  // Scroll messages to bottom
+  // Keep the newest message in view by scrolling the feed itself. (scrollIntoView on a marker at the bottom also
+  // scrolls every ancestor, and on a fresh chat it pushed the starter heading behind the header.) A fresh chat has
+  // nothing to follow, so it stays at the top.
+  const freshRef = useRef(false)
   const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    const el = feedRef.current
+    if (!el) return
+    if (freshRef.current) { el.scrollTo({ top: 0 }); return }
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
   }
 
   useEffect(() => {
@@ -160,7 +170,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       {
         id: 'welcome',
         sender: 'assistant',
-        text: `Starting a fresh chat! What are you looking for right now? Try asking about specific toy categories, family games, or builder sets.`,
+        text: welcomeText(user.name, true),
         timestamp: Date.now()
       }
     ])
@@ -269,7 +279,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   /** `base`: the conversation to continue from (Retry passes the history before the retried question).
    *  `replaces`: ids of the messages Retry dropped, so the saved chat drops them too. */
-  const handleSend = async (textToSend?: string, base: ChatMessage[] = messages, replaces: string[] = []) => {
+  const handleSend = async (textToSend?: string, base: ChatMessage[] = messages, replaces: string[] = [], aboutItemId?: string) => {
     const queryText = (textToSend || input).trim()
     if (!queryText || loading) return
 
@@ -301,7 +311,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       const done = await streamChat(
         {
           user_id: user.user_id, message: queryText, session_id: currentSessionId, signal: controller.signal,
-          user_message_id: userMsg.id, reply_id: botId, replaces
+          user_message_id: userMsg.id, reply_id: botId, replaces, about_item_id: aboutItemId
         },
         {
           meta: meta => {
@@ -326,8 +336,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
       const finalTitle = isNewTitle
         ? (suggestedTitle || (queryText.length > 40 ? queryText.slice(0, 40) + '…' : queryText))
         : sessionTitle
-      persistSession(newHistory, finalTitle, replaces)
-      window.dispatchEvent(new Event('recoza:activity')) // Insights refreshes immediately
+      // The server saved this exchange itself (same message ids) before it sent the final event, so a second save from
+      // here would only repeat it. The browser saves only what the server cannot have: a retry that replaced more
+      // messages than the server accepts. Otherwise it just follows the chat into its own URL.
+      if (replaces.length > MAX_SERVER_REPLACES) persistSession(newHistory, finalTitle, replaces)
+      else if (sessionId !== currentSessionId) { loadedSessionRef.current = currentSessionId; onSessionCreated(currentSessionId) }
+      window.dispatchEvent(new Event('recoza:activity')) // Insights and the sidebar's chat list refresh immediately
 
     } catch (err) {
       if (controller.signal.aborted) {
@@ -380,7 +394,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   useEffect(() => {
     if (initialPrompt && initialPrompt.trim() && sentPromptRef.current !== initialPrompt) {
       sentPromptRef.current = initialPrompt // StrictMode runs effects twice in dev; send once
-      handleSend(initialPrompt)
+      handleSend(initialPrompt, messages, [], initialAboutItemId)
       if (onClearInitialPrompt) onClearInitialPrompt()
     }
   }, [initialPrompt])
@@ -389,16 +403,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const handleToggleSave = async (item: Item) => {
     try {
       const res = await toggleSavedItem(user.user_id, item.item_id)
-      onSavedChanged()
-      setSavedItemIds(prev => {
-        const next = new Set(prev)
-        if (res.is_saved) {
-          next.add(item.item_id)
-        } else {
-          next.delete(item.item_id)
-        }
-        return next
-      })
+      onSavedChange(item.item_id, res.is_saved)
       if (res.is_saved) toast('Saved')
       else toast('Removed from saved', { action: { label: 'Undo', run: () => handleToggleSave(item) } })
     } catch (err) {
@@ -485,6 +490,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const showExplanations = user.preferences?.show_explanations ?? true
   // Only the greeting so far: show the starter screen instead.
   const isFresh = !loading && messages.length === 1 && messages[0].id === 'welcome'
+  freshRef.current = isFresh
   const firstName = (user.name || 'there').split(' ')[0]
 
   // Compare: up to 3 picks from this chat, shown side by side in place of the feed.
@@ -494,17 +500,19 @@ export const Dashboard: React.FC<DashboardProps> = ({
     ids.includes(item.item_id) ? ids.filter(x => x !== item.item_id) : ids.length >= 3 ? ids : [...ids, item.item_id])
   const showCompare = comparing && compareItems.length >= 2
   // Open the comparison at its top; going back returns to the latest answer.
-  const feedRef = useRef<HTMLDivElement>(null)
   useEffect(() => { if (showCompare) feedRef.current?.scrollTo({ top: 0 }); else scrollToBottom() }, [showCompare])
 
   /** Rank badges besides #1: the cheapest and the best-rated of the rest, when the data says so. */
   const badgesFor = (items: Item[]) => {
     const rest = items.slice(1)
+    // Prices in one currency and ratings on one scale, so a ₹ price or an IMDb 8.8 is not misjudged against a $ or 5-point value.
+    const usd = (it: Item) => it.price_usd ?? it.price!
+    const stars = (it: Item) => it.rating_5 ?? it.average_rating!
     const priced = rest.filter(it => it.price != null)
     const value = priced.length && items.filter(it => it.price != null).length >= 2
-      ? priced.reduce((a, b) => (b.price! < a.price! ? b : a)).item_id : null
+      ? priced.reduce((a, b) => (usd(b) < usd(a) ? b : a)).item_id : null
     const rated = rest.filter(it => it.average_rating && it.item_id !== value)
-    const best = rated.length ? rated.reduce((a, b) => (b.average_rating! > a.average_rating! ? b : a)).item_id : null
+    const best = rated.length ? rated.reduce((a, b) => (stars(b) > stars(a) ? b : a)).item_id : null
     return (id: string) => (id === value ? 'Best value' : id === best ? 'Highest rated' : undefined)
   }
 
@@ -520,11 +528,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const send = (text?: string) => { setComparing(false); handleSend(text) }
   const provenance = showCompare ? 'Side by side, from this chat'
     : lastAssistant?.mode === 'web' ? 'Answered from a web search' : 'Grounded in the Recoza catalog graph'
+  const shortProvenance = showCompare ? 'Side by side' : lastAssistant?.mode === 'web' ? 'Web search' : 'Catalog graph'
 
   return (
     <div className="h-full w-full text-ink flex overflow-hidden relative">
 
-      <main className="flex-1 flex flex-col h-full overflow-hidden relative z-10">
+      <div className="flex-1 flex flex-col h-full overflow-hidden relative z-10">
         {/* Header: what this chat is, and a way to start another */}
         <header className="shrink-0 border-b border-line bg-surface px-4 py-3 sm:px-6 flex items-center gap-3">
           <button onClick={onOpenMobileNav} className="md:hidden -ml-1.5 p-1.5 rounded-lg text-ink cursor-pointer" aria-label="Open navigation">
@@ -536,7 +545,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </h2>
             <p className="mt-1.5 flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.08em] text-muted">
               <span className="size-2 shrink-0 rounded-full bg-accent" aria-hidden />
-              <span className="truncate">{provenance}</span>
+              <span className="truncate sm:hidden">{shortProvenance}</span>
+              <span className="truncate max-sm:hidden">{provenance}</span>
             </p>
           </div>
           {showCompare ? (
@@ -572,7 +582,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.12 }} className="mt-4 max-w-xl text-[15px] text-muted leading-relaxed">
                   Say what it's for, who it's for and what you'll spend. Every pick comes from the catalog graph, with the reason it was chosen.
                 </motion.p>
-                <ul className="mt-8 grid gap-4 md:grid-cols-2">
+                <ul className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2">
                   {STARTERS.map(({ icon: Icon, label, prompt }, i) => (
                     <motion.li key={label} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.18 + i * 0.06 }}>
                       <button
@@ -629,7 +639,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       </span>
                       Recoza assistant{msg.mode === 'web' ? ' · Web search' : msg.items?.length ? ' · Catalog graph match' : ''}
                     </p>
-                    <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{msg.text.replace(/\*\*/g, '')}</p>
+                    <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{(msg.id === 'welcome' ? welcomeText(user.name, returning) : msg.text).replace(/\*\*/g, '')}</p>
                   </div>
 
                   {msg.web_results && msg.web_results.length > 0 && (
@@ -637,7 +647,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   )}
 
                   {msg.items && msg.items.length > 0 && (
-                    <div className={`grid gap-5 ${compact ? 'sm:grid-cols-2 lg:grid-cols-3' : 'md:grid-cols-2 xl:grid-cols-3'}`}>
+                    <div className={`grid grid-cols-1 gap-5 ${compact ? 'sm:grid-cols-2 lg:grid-cols-3' : 'md:grid-cols-2 xl:grid-cols-3'}`}>
                       {msg.items.map((item, i) => (
                         <ProductCard
                           key={item.item_id} item={item} index={i} badge={badge(item.item_id)}
@@ -693,7 +703,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </div>
             )}
             {!showCompare && loading && !messages.some(m => m.streaming && m.items?.length) && (
-              <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3" aria-hidden>
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3" aria-hidden>
                 {[0, 1, 2].map(i => (
                   <div key={i} className={`overflow-hidden rounded-xl border-2 border-line bg-surface ${i === 2 ? 'max-xl:hidden' : ''}`}>
                     <div className="h-44 animate-pulse bg-surface-muted" />
@@ -707,7 +717,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </div>
             )}
 
-            <div ref={messagesEndRef} />
           </div>
         </div>
 
@@ -727,10 +736,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
             )}
 
             {activeChips.length > 0 && (
-              <div className="no-scrollbar flex flex-wrap items-center gap-2 max-sm:-mx-4 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4" aria-label="Active constraints">
+              <div className="flex flex-wrap items-center gap-2 max-sm:max-h-[5.5rem] max-sm:overflow-y-auto" aria-label="Active constraints">
                 <span className="mr-1 shrink-0 font-mono text-[11px] uppercase tracking-[0.08em] text-muted">Filters:</span>
                 {activeChips.map(chip => (
-                  <span key={chip.key + (chip.value || '')} className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-ink bg-surface py-1 pl-3 pr-1 text-[13px] font-medium">
+                  <span key={chip.key + (chip.value || '')} className="inline-flex max-w-full items-center gap-1 rounded-full border border-ink bg-surface py-1 pl-3 pr-1 text-[13px] font-medium">
                     {chip.label}
                     <button
                       type="button" disabled={loading}
@@ -746,11 +755,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
             )}
 
             {!showCompare && followUps.length > 0 && (
-              <div className="no-scrollbar flex flex-wrap items-center gap-2 max-sm:-mx-4 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4 max-sm:pb-1" aria-label="Follow-up questions">
+              <div className="flex flex-wrap items-center gap-2 max-sm:max-h-[5.5rem] max-sm:overflow-y-auto" aria-label="Follow-up questions">
                 <span className="mr-1 shrink-0 font-mono text-[11px] uppercase tracking-[0.08em] text-muted">Follow-ups:</span>
                 {followUps.map(chip => (
                   <button key={chip} type="button" onClick={() => send(chip)}
-                    className="btn-ink shrink-0 whitespace-nowrap rounded-lg bg-surface px-3 py-1.5 text-[13px] font-medium cursor-pointer">
+                    className="btn-ink max-w-full rounded-lg bg-surface px-3 py-1.5 text-left text-[13px] font-medium cursor-pointer">
                     {chip}
                   </button>
                 ))}
@@ -783,7 +792,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </p>
           </div>
         </div>
-      </main>
+      </div>
 
 
       {/* ──────────────────────────────────────────────────────────── */}
@@ -809,7 +818,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <p className="mt-1 text-[14px] text-muted">Tell Recoza why, and it will show fewer picks like this.</p>
 
               <div className="mt-4 flex items-center gap-3 rounded-xl border-[1.5px] border-line bg-app p-2.5">
-                <span className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-lg bg-surface">
+                <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-surface">
                   <ProductImage src={dislikeModalItem.image_url} alt="" className="h-full w-full object-contain p-1"
                     fallback={<ProductPlaceholder item={dislikeModalItem} compact />} />
                 </span>

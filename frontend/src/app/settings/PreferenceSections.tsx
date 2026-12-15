@@ -37,16 +37,19 @@ export function AssistantSection() {
   const [advSt, setAdvSt] = useState<St>(idle)
   const advDirty = alpha !== (p.memory_decay ?? 0.85) || Math.abs(lambda - lambdaFrom(p.discovery_weight ?? 70)) > 0.001
   const weights = [4, 3, 2, 1, 0].map(d => alpha ** d)
+  // Without a GROQ_API_KEY on the server there is no LLM and no web search, whatever the saved preference says:
+  // show what is actually in effect, not the stored default.
+  const llmOff = !!account && !account.llm_available
 
   return (
     <>
       <SectionHeader title="AI & recommendations" description="How the assistant answers and how results are chosen." />
       <div className="space-y-6">
         <SettingsCard title="Assistant" footer={<Status state={st} />}>
-          <Row label="Response style" hint={account && !account.llm_available ? 'The LLM is not configured on this server, so replies are rule-based.' : 'The LLM only phrases replies; products always come from the graph pipeline.'}>
+          <Row label="Response style" hint={llmOff ? 'Natural replies need a GROQ_API_KEY, which this server does not have. Replies are rule-based.' : 'The LLM only phrases replies; products always come from the graph pipeline.'}>
             <Segmented
-              label="Response style" value={p.ai_mode ?? 'llm'} disabled={!!account && !account.llm_available}
-              options={[{ value: 'llm', label: 'Natural (Groq LLM)' }, { value: 'rule', label: 'Fast (rule-based)' }]}
+              label="Response style" value={llmOff ? 'rule' : p.ai_mode ?? 'llm'} disabled={llmOff}
+              options={[{ value: 'llm', label: llmOff ? 'Natural (unavailable)' : 'Natural (Groq LLM)' }, { value: 'rule', label: 'Fast (rule-based)' }]}
               onChange={v => save({ ai_mode: v })}
             />
           </Row>
@@ -55,8 +58,8 @@ export function AssistantSection() {
               options={[{ value: 3, label: '3' }, { value: 4, label: '4' }, { value: 6, label: '6' }]}
               onChange={v => save({ results_count: v })} />
           </Row>
-          <Row label="Search the web when the catalog has no match" hint="For phones, TVs and other products Recoza does not carry. Web results are labelled and not graph-verified." htmlFor="set-web">
-            <Toggle id="set-web" checked={p.web_search ?? true} onChange={v => save({ web_search: v })} disabled={!!account && !account.llm_available} />
+          <Row label="Search the web when the catalog has no match" hint={llmOff ? 'Web search needs a GROQ_API_KEY, which this server does not have, so it is off.' : 'For phones, TVs and other products Recoza does not carry. Web results are labelled and not graph-verified.'} htmlFor="set-web">
+            <Toggle id="set-web" checked={llmOff ? false : p.web_search ?? true} onChange={v => save({ web_search: v })} disabled={llmOff} />
           </Row>
           <Row label='Show "Why recommended" on cards' hint="The full explanation is always on the product page." htmlFor="set-expl">
             <Toggle id="set-expl" checked={p.show_explanations ?? true} onChange={v => save({ show_explanations: v })} />
@@ -223,7 +226,7 @@ export function PersonalizationSection() {
 }
 
 export function PrivacySection() {
-  const { user, shell } = useSettings()
+  const { user, shell, account } = useSettings()
   const [ask, setAsk] = useState<null | 'chats' | 'saved' | 'memory'>(null)
   const [st, setSt] = useState<St>(idle)
 
@@ -261,7 +264,11 @@ export function PrivacySection() {
           <Row label="Saved items" hint="Empties your saved list."><button onClick={() => setAsk('saved')} className={btnLine}>Clear saved</button></Row>
           <Row label="AI memory" hint="Forgets learned likes, dislikes and history."><button onClick={() => setAsk('memory')} className={btnDanger}>Reset memory</button></Row>
         </SettingsCard>
-        <p className="text-sm text-faint">Chat messages are sent to Groq to write replies when the natural response style is on.</p>
+        <p className="text-sm text-faint">
+          {account && !account.llm_available
+            ? 'No language model is configured on this server, so chat messages are not sent to any outside service.'
+            : 'Chat messages are sent to Groq to write replies when the natural response style is on.'}
+        </p>
       </div>
       {ask && (
         <ConfirmDialog open title={actions[ask].title} body={actions[ask].body} confirmLabel={actions[ask].label}
@@ -349,7 +356,7 @@ export function ResearchSection() {
     ['Personal relevance', `${p.relevance_weight ?? 75}%`, 'personalization'],
     ['Familiarity', `${p.familiarity_weight ?? 60}%`, 'personalization'],
     ['Results per reply', String(p.results_count ?? 4), 'assistant'],
-    ['Response style', p.ai_mode === 'rule' ? 'Rule-based' : 'Natural (LLM)', 'assistant'],
+    ['Response style', p.ai_mode === 'rule' || (account && !account.llm_available) ? 'Rule-based' : 'Natural (LLM)', 'assistant'],
   ]
 
   return (

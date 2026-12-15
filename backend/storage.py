@@ -6,7 +6,9 @@ persisted in JSON format.
 import os
 import json
 import time
+import base64
 import hashlib
+import hmac
 import secrets
 import threading
 import functools
@@ -56,8 +58,52 @@ def _locked(method):
     return wrapper
 
 
-def hash_password(password: str, salt: str = "recoza_salt_2026") -> str:
-    return hashlib.sha256(f"{salt}_{password}".encode('utf-8')).hexdigest()
+# Passwords are stored as scrypt (memory-hard) with a random 16-byte salt per password:
+#   scrypt$<n>$<r>$<p>$<salt, base64>$<hash, base64>
+# The parameters travel with each hash, so they can be raised later without locking anyone out.
+SCRYPT_N, SCRYPT_R, SCRYPT_P = 2 ** 14, 8, 1
+_SCRYPT_MAXMEM = 128 * 1024 * 1024
+
+
+def _b64(raw: bytes) -> str:
+    return base64.b64encode(raw).decode("ascii")
+
+
+def hash_password(password: str, salt: Optional[bytes] = None) -> str:
+    salt = salt if salt is not None else secrets.token_bytes(16)
+    digest = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P,
+                            dklen=32, maxmem=_SCRYPT_MAXMEM)
+    return f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${_b64(salt)}${_b64(digest)}"
+
+
+def _legacy_hash(password: str) -> str:
+    """The original scheme: one SHA-256 pass with a fixed, shared salt. Only used to recognise old accounts."""
+    return hashlib.sha256(f"recoza_salt_2026_{password}".encode("utf-8")).hexdigest()
+
+
+def is_legacy_hash(stored: str) -> bool:
+    return bool(stored) and not stored.startswith("scrypt$")
+
+
+def verify_password(password: str, stored: str) -> bool:
+    """Constant-time check against either format. Legacy hashes still verify so existing accounts can sign in
+    once; authenticate_user then replaces them with a scrypt hash."""
+    if not stored:
+        return False
+    if is_legacy_hash(stored):
+        return hmac.compare_digest(_legacy_hash(password), stored)
+    try:
+        _, n, r, p, salt, digest = stored.split("$")
+        expected = base64.b64decode(digest)
+        actual = hashlib.scrypt(password.encode("utf-8"), salt=base64.b64decode(salt), n=int(n), r=int(r), p=int(p),
+                                dklen=len(expected), maxmem=_SCRYPT_MAXMEM)
+    except (ValueError, TypeError):
+        return False
+    return hmac.compare_digest(actual, expected)
+
+
+def needs_rehash(stored: str) -> bool:
+    return is_legacy_hash(stored) or not stored.startswith(f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}$")
 
 class PersistentStore:
     def __init__(self, filepath: str = STORAGE_PATH):
@@ -112,7 +158,7 @@ class PersistentStore:
                 "user_id": "u_demo_alex",
                 "name": "Alex Rivera",
                 "email": "alex@recoza.io",
-                "password_hash": hash_password("recoza123"),
+                "password": "recoza123",
                 "is_first_time": False,
                 "role": "Creative Builder",
                 "created_at": time.time() - 86400 * 5,
@@ -130,7 +176,7 @@ class PersistentStore:
                 "user_id": "u_demo_sarah",
                 "name": "Sarah Jenkins",
                 "email": "sarah@recoza.io",
-                "password_hash": hash_password("recoza123"),
+                "password": "recoza123",
                 "is_first_time": False,
                 "role": "Collector & Educator",
                 "created_at": time.time() - 86400 * 3,
@@ -153,7 +199,7 @@ class PersistentStore:
                     "user_id": uid,
                     "name": acc["name"],
                     "email": acc["email"],
-                    "password_hash": acc["password_hash"],
+                    "password_hash": hash_password(acc["password"]),
                     "is_first_time": acc["is_first_time"],
                     "role": acc["role"],
                     "created_at": acc["created_at"],
@@ -223,6 +269,7 @@ class PersistentStore:
         del safe_user["password_hash"]
         return safe_user
 
+    @_locked
     def authenticate_user(self, email: str, password: str) -> Optional[Dict[str, Any]]:
         email_clean = email.strip().lower()
         user_id = self.data["email_to_id"].get(email_clean)
@@ -230,8 +277,13 @@ class PersistentStore:
             return None
 
         user = self.data["users"][user_id]
-        if not user.get("password_hash") or user["password_hash"] != hash_password(password):
+        if not verify_password(password, user.get("password_hash") or ""):
             return None
+        if needs_rehash(user["password_hash"]):
+            # Signed in with an old single-pass SHA-256 hash (or older scrypt settings): upgrade it now,
+            # while the plain password is in hand.
+            user["password_hash"] = hash_password(password)
+            self._save()
 
         safe_user = dict(user)
         del safe_user["password_hash"]

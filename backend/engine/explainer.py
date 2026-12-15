@@ -58,8 +58,10 @@ class RecommendationExplainer:
         attrs = [f"Type: {type_name}"]
         if store:
             attrs.append(f"Brand: {store}")
+        scale = item.get('rating_scale') or 5
+        shown = f"{rating}/10" if scale == 10 else f"{rating}★"
         if rating and reviews:
-            attrs.append(f"Rating: {rating}★ from {reviews:,} reviews")
+            attrs.append(f"Rating: {shown} from {reviews:,} {'votes' if scale == 10 else 'reviews'}")
         if price is not None:
             attrs.append(f"Price: {item.get('price_formatted') or _money(price, currency)}")
         else:
@@ -68,7 +70,7 @@ class RecommendationExplainer:
             attrs.append(f"Specs: {item['specs']}")
 
         # 2. The strongest link to the user's own history: an item they interacted with that people buy with this one
-        history = memory.get_weighted_history() if memory else {}
+        history = memory.get_weighted_history(include_seeds=False) if memory else {}
         linked, best = None, 0.0
         for h_id in history:
             sim = self.engine.sim_matrix.get(item_id, {}).get(h_id, 0.0)
@@ -99,7 +101,7 @@ class RecommendationExplainer:
                 sentences.append(f"{_money(price, currency)}, above your {_money(max_budget, currency)} budget.")
         if item.get('specs') and not linked:
             sentences.append(f"{item['specs'].split(' | ')[0]}.")
-        rated = f"rated {rating}★ by {reviews:,} buyers" if rating and reviews else ""
+        rated = (f"rated {shown} by {reviews:,} {'voters' if scale == 10 else 'buyers'}") if rating and reviews else ""
         if store and rated:
             sentences.append(f"By {store}, {rated}.")
         elif store:
@@ -111,12 +113,14 @@ class RecommendationExplainer:
         reason = " ".join(sentences[:3])
 
         # 4. Context lines for the product page, in plain words
-        affinity = memory.get_community_affinity(self.engine.item_to_comm) if memory else {}
+        affinity = memory.get_community_affinity(self.engine.item_to_comm, include_seeds=False) if memory else {}
         pct = int(affinity.get(cid, 0.0) * 100)
         if cid not in self.engine.community_labels:
             group_line = ""  # curated items (laptops, movies, gear) are not in the purchase graph
         elif pct > 0:
             group_line = f"{pct}% of your history is in the same group of products people buy together ({group})."
+        elif memory and memory.interest_seeds and any(self.engine.item_to_comm.get(s['item_id']) == cid for s in memory.interest_seeds):
+            group_line = f"Matches an interest you picked: people who buy {group} products also buy this."
         else:
             group_line = f"Added for variety: people who buy {group} products also buy this."
         graph_path = (f"Bought together with “{_short(self.engine.get_item(linked)['title'])}” by {shared} shoppers."

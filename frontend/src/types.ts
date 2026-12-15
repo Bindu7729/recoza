@@ -32,7 +32,16 @@ export interface Item {
   has_details?: boolean;
   /** Curated items only: key specs, ' | '-separated. */
   specs?: string;
+  /** Written description from the catalog data; only some items have one, and it is never invented. */
+  description?: string;
+  /** 5 for most items; 10 for the IMDb-scored movies. */
+  rating_scale?: number;
+  /** The rating on a 5-point scale, comparable across categories. */
+  rating_5?: number | null;
   price: number | null;
+  price_currency?: 'USD' | 'INR';
+  /** The price in US dollars (converted for ₹ items), for comparing and sorting across currencies. */
+  price_usd?: number | null;
   price_formatted?: string;
   community_name?: string;
   image_url?: string | null;
@@ -62,6 +71,8 @@ export interface AccountInfo {
   type: 'demo' | 'supabase' | 'local';
   active_sessions: number;
   llm_available: boolean;
+  /** Web search runs on the same Groq key as the LLM. */
+  web_search_available?: boolean;
   supabase_admin_delete: boolean;
 }
 
@@ -131,6 +142,7 @@ export interface ChatConstraints {
   is_educational?: boolean;
   is_building?: boolean;
   max_budget?: number | null;
+  budget_currency?: 'USD' | 'INR' | null;
   min_rating?: number;
   exclusions?: string[];
   target_audience?: string | null;
@@ -142,11 +154,13 @@ export interface InsightsData {
   counts: { interactions: number; liked: number; disliked: number; saved: number; feedback: number; queries: number };
   history: Array<{ item_id: string; title: string; timestamp: number; weight: number; liked: boolean; disliked: boolean; community_id: number; community: string }>;
   affinity: Array<{ community_id: number; community: string; weight: number }>;
+  /** Interests chosen in Settings: they steer ranking but are not activity. */
+  interests?: string[];
   feedback: FeedbackRecord[];
   recent_queries: string[];
   activity: {
     total: number;
-    by_mode: Record<'catalog' | 'web' | 'project' | 'none', number>;
+    by_mode: Record<'catalog' | 'web' | 'project' | 'chat' | 'none', number>;
     recent: Array<{ query: string; mode: string; results: number; session_id: string; timestamp: number }>;
   };
   generated_at: number;

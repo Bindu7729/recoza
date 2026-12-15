@@ -18,7 +18,7 @@ const timeAgo = (ts?: number) => {
   return `${Math.round(s / 86400)} d ago`
 }
 
-type Mode = 'catalog' | 'web' | 'project' | 'none'
+type Mode = 'catalog' | 'web' | 'project' | 'chat' | 'none'
 const MODES: { id: Mode; label: string; legend: string; swatch: string; tag: string; detail: (n: number) => string }[] = [
   { id: 'catalog', label: 'Catalog', legend: 'Catalog answers', swatch: 'bg-accent', tag: 'bg-brand-soft text-accent-ink',
     detail: n => `Answered from the Recoza catalog with ${n} pick${n === 1 ? '' : 's'}.` },
@@ -26,10 +26,23 @@ const MODES: { id: Mode; label: string; legend: string; swatch: string; tag: str
     detail: n => `Not in the catalog, so Recoza searched the web and listed ${n} product${n === 1 ? '' : 's'}.` },
   { id: 'project', label: 'Project', legend: 'Project questions', swatch: 'bg-stamp', tag: 'bg-stamp-soft text-stamp',
     detail: () => 'A question about Recoza itself, answered from its project notes.' },
+  { id: 'chat', label: 'Chat', legend: 'Greetings & prompts', swatch: 'bg-gold', tag: 'bg-surface-muted text-ink',
+    detail: () => 'A greeting or a message that needed more detail before anything could be searched.' },
   { id: 'none', label: 'No match', legend: 'No match', swatch: 'bg-line', tag: 'bg-surface-muted text-muted',
     detail: () => 'Nothing in the catalog or on the web fitted this request.' },
 ]
-const modeOf = (m: string) => MODES.find(x => x.id === m) ?? MODES[3]
+const modeOf = (m: string) => MODES.find(x => x.id === m) ?? MODES[MODES.length - 1]
+
+/** One row per brand group: different communities can share the same top brands, and a repeated label reads as a bug. */
+const uniqueGroups = (rows: { community_id: number; community: string; weight: number }[]) => {
+  const byLabel = new Map<string, { community_id: number; community: string; weight: number }>()
+  for (const r of rows) {
+    const seen = byLabel.get(r.community)
+    if (seen) seen.weight += r.weight
+    else byLabel.set(r.community, { ...r })
+  }
+  return [...byLabel.values()].sort((a, b) => b.weight - a.weight)
+}
 
 type Activity = InsightsData['activity']['recent'][number]
 /** The same question asked again within 10 minutes (and answered the same way) is one row with a count. */
@@ -105,13 +118,14 @@ export function InsightsPage() {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState<string | null>(null)
 
-  // Live: refresh right after a chat turn in this tab, when the window regains focus,
-  // and every 5 s while visible (so a second tab stays current). Cheap read-only endpoint.
+  // Refresh when something happened that changes it: right after a chat turn in this tab, and when the window or tab
+  // is shown again (a second tab may have added activity). No timer polls the server; a once-a-minute re-render only
+  // keeps the "updated 2 min ago" labels current.
   useEffect(() => {
     const load = () => fetchInsights().then(d => { setData(d); setError('') }).catch(e => setError(e.message))
     load()
     const onVisible = () => { if (document.visibilityState === 'visible') load() }
-    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') load(); tick(n => n + 1) }, 5000)
+    const timer = window.setInterval(() => tick(n => n + 1), 60_000)
     window.addEventListener('recoza:activity', load)
     window.addEventListener('focus', load)
     document.addEventListener('visibilitychange', onVisible)
@@ -147,7 +161,7 @@ export function InsightsPage() {
     ['Products opened', counts.interactions, ExternalLink], ['Liked', counts.liked, ThumbsUp], ['Passed on', counts.disliked, ThumbsDown],
     ['Saved', counts.saved, Bookmark], ['Questions asked', counts.queries, MessagesSquare],
   ]
-  const modeTotal = MODES.reduce((s, m) => s + activity.by_mode[m.id], 0)
+  const modeTotal = MODES.reduce((s, m) => s + (activity.by_mode[m.id] ?? 0), 0)
   const budget = askedBudget(activity.recent.map(r => r.query))
   const shaping = data.history.filter(h => !h.disliked).slice(0, 4)
   const weights = [
@@ -194,15 +208,15 @@ export function InsightsPage() {
       <Section n="02" title="Search activity" aside={`${activity.total} total ${activity.total === 1 ? 'query' : 'queries'}`}>
         <div className="space-y-4 rounded-xl border-[1.5px] border-ink bg-surface p-5">
           <div className="flex h-4 overflow-hidden rounded-lg border-[1.5px] border-ink bg-surface-muted" role="img"
-            aria-label={MODES.map(m => `${m.legend}: ${activity.by_mode[m.id]}`).join(', ')}>
+            aria-label={MODES.map(m => `${m.legend}: ${activity.by_mode[m.id] ?? 0}`).join(', ')}>
             {modeTotal > 0 && MODES.filter(m => activity.by_mode[m.id]).map((m, i, all) => (
               <span key={m.id} className={`${m.swatch} h-full ${i < all.length - 1 ? 'border-r border-ink' : ''}`}
-                style={{ width: `${(activity.by_mode[m.id] / modeTotal) * 100}%` }} />
+                style={{ width: `${((activity.by_mode[m.id] ?? 0) / modeTotal) * 100}%` }} />
             ))}
           </div>
-          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             {MODES.map(m => {
-              const n = activity.by_mode[m.id]
+              const n = activity.by_mode[m.id] ?? 0
               return (
                 <li key={m.id} className={`flex items-center justify-between rounded-lg border border-line bg-app p-2.5 text-[12.5px] ${n ? '' : 'text-muted'}`}>
                   <span className="flex items-center gap-2"><span className={`size-2.5 rounded-sm border border-ink/40 ${m.swatch}`} aria-hidden />{m.legend}</span>
@@ -234,7 +248,7 @@ export function InsightsPage() {
             <MemoryCard icon={Search} title="Brands you lean towards" source="Learned" edit="/app/settings/personalization">
               {data.affinity.length
                 ? <>
-                    <ul className="flex flex-wrap gap-1.5">{data.affinity.slice(0, 4).map(a => <Chip key={a.community_id}>{a.community}</Chip>)}</ul>
+                    <ul className="flex flex-wrap gap-1.5">{uniqueGroups(data.affinity).slice(0, 4).map(a => <Chip key={a.community}>{a.community}</Chip>)}</ul>
                     <p className="mt-2 text-[12.5px] text-muted">From the products you opened, liked and saved.</p>
                   </>
                 : <Empty>Nothing yet. Open, like or save a few products.</Empty>}

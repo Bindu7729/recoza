@@ -8,16 +8,18 @@ import { WhereToBuy } from './WhereToBuy'
 import { ProductImage } from '../landing/kit'
 import { ProductPlaceholder } from './ProductPlaceholder'
 import { buttonClass } from '../landing/motion'
+import { priceText, ratingCountLabel, ratingText } from './itemFormat'
 
 interface ItemDetailProps {
   itemId: string
   onFeedback: (itemId: string, type: 'like' | 'dislike') => void
-  onAskChat: (query: string) => void
+  /** Opens the chat with a question about this exact catalog product (its id travels with the text). */
+  onAskChat: (query: string, itemId: string) => void
   isSaved?: boolean
   onToggleSave?: (item: Item) => void
 }
 
-const priceOf = (it: Item) => (it.price != null ? it.price_formatted || `$${it.price.toFixed(2)}` : null)
+const priceOf = priceText
 
 /** /app/items/:id — one catalog product: what it is, why Recoza suggests it, where to buy it, what goes with it. */
 export function ItemDetail({ itemId, onFeedback, onAskChat, isSaved = false, onToggleSave }: ItemDetailProps) {
@@ -65,7 +67,7 @@ export function ItemDetail({ itemId, onFeedback, onAskChat, isSaved = false, onT
 
       <motion.article initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }} className="brut rounded-2xl bg-surface">
         <header className="flex flex-col gap-6 border-b-[2.4px] border-ink p-6 sm:flex-row sm:items-center sm:p-8">
-          <figure className="grid aspect-square w-full shrink-0 place-items-center overflow-hidden rounded-2xl border-[1.5px] border-line bg-card-2 sm:w-60">
+          <figure className="flex aspect-square w-full shrink-0 items-center justify-center overflow-hidden rounded-2xl border-[1.5px] border-line bg-card-2 sm:w-60">
             <ProductImage src={item.image_url} alt={item.title} className="h-full w-full object-contain p-4"
               fallback={<ProductPlaceholder item={item} />} />
           </figure>
@@ -80,8 +82,8 @@ export function ItemDetail({ itemId, onFeedback, onAskChat, isSaved = false, onT
                 {item.rating_number ? (
                   <>
                     <Star className="size-4 fill-gold text-gold" aria-hidden />
-                    <span className="font-semibold text-ink">{item.average_rating}</span>
-                    <span>from {item.rating_number.toLocaleString()} ratings</span>
+                    <span className="font-semibold text-ink">{ratingText(item)}</span>
+                    <span>from {item.rating_number.toLocaleString()} {ratingCountLabel(item)}</span>
                   </>
                 ) : 'No ratings yet'}
                 {item.store && <><span aria-hidden>·</span><span>{item.store}</span></>}
@@ -92,6 +94,20 @@ export function ItemDetail({ itemId, onFeedback, onAskChat, isSaved = false, onT
 
         <div className="grid gap-8 p-6 sm:p-8 md:grid-cols-[1fr_18rem]">
           <div className="min-w-0 space-y-8">
+            {item.description && (
+              <section>
+                <h2 className="eyebrow mb-2">About this product</h2>
+                <p className="text-[15px] leading-relaxed text-body">{item.description}</p>
+                {item.specs && (
+                  <ul className="mt-3 flex flex-wrap gap-1.5" aria-label="Key specs">
+                    {item.specs.split('|').map(s => s.trim()).filter(Boolean).map(s => (
+                      <li key={s} className="rounded bg-surface-muted px-2 py-1 font-mono text-[11.5px] tracking-wide">{s}</li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
+
             <section>
               <h2 className="eyebrow mb-2">Why Recoza suggests it</h2>
               <p className="text-[16px] leading-relaxed">{exp?.primary_reason || 'A popular pick in the Recoza catalog.'}</p>
@@ -117,12 +133,12 @@ export function ItemDetail({ itemId, onFeedback, onAskChat, isSaved = false, onT
               ) : neighbors.length === 0 ? (
                 <p className="text-sm text-faint">No purchase data links this product to others yet.</p>
               ) : (
-                <ul className="grid gap-3 sm:grid-cols-2">
+                <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {neighbors.slice(0, 4).map(nb => (
                     <li key={nb.item_id}>
                       <Link to={`/app/items/${encodeURIComponent(nb.item_id)}`}
                         className="group flex items-center gap-3 rounded-xl border-[1.5px] border-line bg-app p-2.5 transition-colors hover:border-ink">
-                        <span className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-lg bg-surface">
+                        <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-surface">
                           <ProductImage src={nb.image_url} alt="" className="h-full w-full object-contain p-1"
                             fallback={<ProductPlaceholder item={nb} compact />} />
                         </span>
@@ -170,7 +186,7 @@ export function ItemDetail({ itemId, onFeedback, onAskChat, isSaved = false, onT
               )}
             </section>
 
-            <button onClick={() => onAskChat(`Tell me more about ${item.title}`)} className={`${buttonClass('secondary')} w-full`}>
+            <button onClick={() => onAskChat(`Tell me more about ${item.title.split(',')[0].trim()}`, item.item_id)} className={`${buttonClass('secondary')} w-full`}>
               <MessageSquare className="size-4" aria-hidden /> Ask about it in chat
             </button>
           </aside>

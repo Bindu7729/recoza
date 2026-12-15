@@ -27,10 +27,13 @@ async function apiFetch(url: string, init: RequestInit = {}): Promise<Response> 
   return res
 }
 
-export async function fetchAuthConfig(): Promise<{ supabase: boolean; demo_accounts: boolean }> {
+export type AuthConfig = { supabase: boolean; demo_accounts: boolean; /** Forgot-password emails are only sent when Supabase is set up. */ password_reset: boolean }
+
+export async function fetchAuthConfig(): Promise<AuthConfig> {
   const res = await fetch(`${BASE_URL}/auth/config`)
-  if (!res.ok) return { supabase: false, demo_accounts: false }
-  return res.json()
+  if (!res.ok) return { supabase: false, demo_accounts: false, password_reset: false }
+  const config = await res.json()
+  return { password_reset: false, ...config }
 }
 
 export async function logoutSession(): Promise<void> {
@@ -54,6 +57,15 @@ export async function fetchStats(): Promise<Stats> {
   const res = await apiFetch(`${BASE_URL}/stats`)
   if (!res.ok) throw new Error('Failed to fetch stats')
   return res.json()
+}
+
+export type CommunityOption = { community_id: number; label: string; size: number }
+
+/** The groups of products people buy together that are big enough to browse (Discover's "Bought together with" filter). */
+export async function fetchCommunities(): Promise<CommunityOption[]> {
+  const res = await apiFetch(`${BASE_URL}/communities`)
+  if (!res.ok) throw new Error('Failed to fetch product groups')
+  return (await res.json()).communities || []
 }
 
 export async function fetchCategories(): Promise<string[]> {
@@ -461,6 +473,8 @@ export async function streamChat(
     user_message_id?: string; reply_id?: string
     /** Ids of the exchange a Retry replaces. */
     replaces?: string[]
+    /** Catalog id of the product the question is about ("Ask about it in chat"). */
+    about_item_id?: string
   },
   on: { meta: (m: ChatMeta) => void; delta: (text: string) => void; offTopic: () => void; status?: (text: string) => void }
 ): Promise<ChatDone> {
@@ -470,7 +484,8 @@ export async function streamChat(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       user_id: params.user_id || 'guest', message: params.message, session_id: params.session_id || 'default',
-      user_message_id: params.user_message_id, reply_id: params.reply_id, replaces: params.replaces?.length ? params.replaces : undefined
+      user_message_id: params.user_message_id, reply_id: params.reply_id, replaces: params.replaces?.length ? params.replaces : undefined,
+      about_item_id: params.about_item_id
     })
   })
   if (!res.ok || !res.body) throw new Error('Failed to send chat message')

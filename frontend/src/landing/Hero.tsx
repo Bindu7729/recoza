@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowRight, Star } from 'lucide-react'
 import type { Item } from '../types'
-import { askEngine, priceOf, ProductImage, type Answer } from './kit'
+import { askEngine, DEMO_ROWS, priceOf, ProductImage, type Answer } from './kit'
 import { buttonClass } from './motion'
 
 export const KINDS = [
@@ -55,7 +55,7 @@ export function Hero({ kind, budget, answer, loading, error, onKind, onBudget, o
   kind: number; budget: number; answer: Answer | null; loading: boolean; error: string
   onKind: (v: number) => void; onBudget: (v: number) => void; onGetStarted: () => void
 }) {
-  const items = answer?.items.slice(0, 3) ?? []
+  const items = answer?.items.slice(0, DEMO_ROWS) ?? []
   const sentence = sentenceOf(kind, BUDGETS[budget])
 
   return (
@@ -106,7 +106,7 @@ export function Hero({ kind, budget, answer, loading, error, onKind, onBudget, o
               <p className="display mt-2 text-[34px] sm:text-[40px]">{sentence}</p>
             </div>
             {answer && !error && (
-              <span className="label-cond shrink-0 rounded-full border-2 border-line px-2.5 py-0.5 text-[13px]">{answer.items.length} picks</span>
+              <span className="label-cond shrink-0 rounded-full border-2 border-line px-2.5 py-0.5 text-[13px]">{items.length} pick{items.length === 1 ? '' : 's'}</span>
             )}
           </div>
           <div className={`mt-4 transition-opacity duration-300 ${loading && answer ? 'opacity-50' : ''}`}>

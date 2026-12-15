@@ -7,10 +7,10 @@ from collections import defaultdict
 import re
 
 try:
-    from .graph_engine import GraphEngine
+    from .graph_engine import GraphEngine, convert_price, rating_scale_for
     from .memory import UserMemory
 except (ImportError, ValueError):
-    from engine.graph_engine import GraphEngine
+    from engine.graph_engine import GraphEngine, convert_price, rating_scale_for
     from engine.memory import UserMemory
 
 def preference_weights(prefs: dict = None) -> dict:
@@ -60,8 +60,12 @@ class RecommenderRanker:
         target_audience: str = None,
         affinity_scale: float = 1.0,
         rating_scale: float = 1.0,
-        price_cap_usd: float = None
+        price_cap_usd: float = None,
+        budget_currency: str = None
     ) -> list:
+        # max_budget is in budget_currency; when the caller doesn't say, 1,000 or more is rupees (the chat's convention).
+        if max_budget is not None and budget_currency is None:
+            budget_currency = 'INR' if max_budget >= 1000 else 'USD'
         weighted_history = memory.get_weighted_history()
         disliked = set(memory.disliked_items)
         if session_negative_items:
@@ -105,6 +109,7 @@ class RecommenderRanker:
                 community_id=community_id_filter if not query else None,
                 min_rating=min_rating,
                 max_price=max_budget,
+                budget_currency=budget_currency,
                 limit=60,
                 domain_type=domain_type,
                 is_educational=is_educational,
@@ -205,16 +210,20 @@ class RecommenderRanker:
                     if item_data.get('community_id') != community_id_filter:
                         continue
                     
-            # Rating constraint
-            if min_rating > 0 and (item_data.get('average_rating') or 0.0) < min_rating:
+            # Target audience: a stated age or an infant/toddler word in the title can rule a toy out
+            if target_audience and not self.engine.fits_audience(item_data, target_audience):
                 continue
-                
-            # Budget constraint verification
+
+            # Rating constraint (min_rating is on the 5-point scale; movie scores out of 10 are converted)
+            if min_rating > 0 and (item_data.get('rating_5') or 0.0) < min_rating:
+                continue
+
+            # Budget constraint verification: compare in the budget's currency (toys are USD, the curated items INR)
             if max_budget is not None:
                 if item_data.get('price') is not None:
-                    if item_data['price'] > max_budget:
+                    if convert_price(item_data['price'], item_data.get('price_currency', 'USD'), budget_currency) > max_budget:
                         continue
-                elif max_budget < 5.0: # Unrealistic budget threshold for verified catalog toys/games
+                elif budget_currency == 'USD' and max_budget < 5.0:  # Unrealistic budget threshold for unpriced toys/games
                     continue
             elif price_cap_usd is not None and item_data.get('price') is not None                     and item_data.get('price_currency') != 'INR' and item_data['price'] > price_cap_usd:
                 # Default price cap from the user's settings (USD catalog only; INR items use chat budgets).
@@ -288,7 +297,9 @@ class RecommenderRanker:
                 q_bonus += 0.20
                 
             # Rating bonus
-            rating_bonus = (self.engine.items_meta.get(c, {}).get('average_rating', 4.0) - 4.0) * 0.15
+            c_meta_rating = c_meta.get('average_rating')
+            rating_5 = 4.0 if c_meta_rating is None else c_meta_rating * 5.0 / rating_scale_for(c_meta.get('category'))
+            rating_bonus = (rating_5 - 4.0) * 0.15
 
             # Topological connectivity verification bonus
             has_connection = (comm_score > 0.05 or cf_score > 0.01 or q_bonus > 0.1)

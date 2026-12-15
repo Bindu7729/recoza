@@ -107,19 +107,22 @@ export function HistoryPage() {
   if (!user) return null
   const visible = (sessions || []).filter(s => s.title.toLowerCase().includes(query.toLowerCase()))
 
+  const chatsChanged = () => window.dispatchEvent(new Event('recoza:chats')) // the sidebar's recent-chats list follows
   const deleteSession = async (id: string) => {
     await deleteChatSession(user.user_id, id)
-    load()
+    load(); chatsChanged()
     if (id === sessionId) navigate('/app/history')
   }
   const renameSession = async (id: string, title: string) => {
     const r = await updateChatSession(id, { title })
+    chatsChanged()
     setSessions(list => list && list.map(x => x.session_id === id ? { ...x, title: r.title } : x))
     setDetail(d => d && d.session_id === id ? { ...d, title: r.title } : d)
   }
   const togglePin = async (chat: ChatSessionSummary) => {
     await updateChatSession(chat.session_id, { pinned: !chat.pinned }).catch(() => toastError('Could not pin that chat. Try again.'))
     load() // the server orders the list: pinned first, then newest
+    chatsChanged()
   }
   const row = (s: ChatSessionSummary) => (
     <ChatRow key={s.session_id} chat={s} active={s.session_id === sessionId}

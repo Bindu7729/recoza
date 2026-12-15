@@ -2,23 +2,29 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router'
 import {
   Bookmark, Brain, ChevronsUpDown, Compass, History, LogOut, Menu, MessageSquare,
-  PanelLeftClose, PanelLeftOpen, Plus, Settings, SlidersHorizontal, UserRound, X,
+  PanelLeftClose, PanelLeftOpen, Pin, Plus, Settings, SlidersHorizontal, UserRound, X,
 } from 'lucide-react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { Logo } from '../landing/Nav'
-import { fetchSavedItems, fetchStats } from '../api'
+import { fetchChatSessions, fetchSavedItems, fetchStats } from '../api'
+import type { ChatSessionSummary } from '../types'
 import { useAuth } from './auth'
 import { MenuDivider, MenuItem, Popover, useDismiss } from './menu'
 
 export type ShellContext = {
   refreshSaved: () => void
   savedIds: Set<string>
+  /** Records one save/unsave locally, so no page has to fetch the whole saved list again to learn what it just did. */
+  setSaved: (itemId: string, saved: boolean) => void
+  /** True when the account already had saved chats when the app opened (decides "Welcome back" vs a first hello). */
+  returning: boolean
   openMobileNav: () => void
 }
 
 export const useShell = () => useOutletContext<ShellContext>()
 
-// Past chats live on the History page; the sidebar is navigation only.
+const RECENT_CHATS = 6 // the sidebar lists the latest few; History has them all
+
 const NAV = [
   { to: '/app/chat', label: 'Assistant', icon: MessageSquare },
   { to: '/app/discover', label: 'Discover', icon: Compass },
@@ -53,6 +59,8 @@ export function AppShell() {
     return !c
   })
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set())
+  const [chats, setChats] = useState<ChatSessionSummary[] | null>(null)
+  const [hadChats, setHadChats] = useState<boolean | null>(null) // from the first load only: stays put while a new chat is made
   const [catalogSize, setCatalogSize] = useState<number | null>(null)
   const [profileOpen, setProfileOpen] = useState(false)
   const closeProfile = useCallback(() => setProfileOpen(false), [])
@@ -62,7 +70,31 @@ export function AppShell() {
     if (user) fetchSavedItems(user.user_id).then(r => setSavedIds(new Set(r.items.map(i => i.item_id)))).catch(() => {})
   }, [user])
 
+  const setSaved = useCallback((itemId: string, saved: boolean) => {
+    setSavedIds(prev => {
+      if (prev.has(itemId) === saved) return prev
+      const next = new Set(prev)
+      if (saved) next.add(itemId); else next.delete(itemId)
+      return next
+    })
+  }, [])
+
+  const refreshChats = useCallback(() => {
+    if (!user) return
+    fetchChatSessions(user.user_id).then(list => { setChats(list); setHadChats(h => h ?? list.length > 0) }).catch(() => {})
+  }, [user])
+
   useEffect(() => { refreshSaved() }, [refreshSaved])
+  // The list changes when a chat turn is saved (recoza:activity) or History renames, pins or deletes one (recoza:chats).
+  useEffect(() => {
+    refreshChats()
+    window.addEventListener('recoza:activity', refreshChats)
+    window.addEventListener('recoza:chats', refreshChats)
+    return () => {
+      window.removeEventListener('recoza:activity', refreshChats)
+      window.removeEventListener('recoza:chats', refreshChats)
+    }
+  }, [refreshChats])
   useEffect(() => { fetchStats().then(s => setCatalogSize(s.total_items)).catch(() => {}) }, [])
   useEffect(() => { setMobileOpen(false); setProfileOpen(false) }, [location.pathname])
 
@@ -143,6 +175,31 @@ export function AppShell() {
                 )}
               </NavLink>
             ))}
+
+            {chats && chats.length > 0 && (
+              <div className={`pt-4 ${hide}`}>
+                <p className="eyebrow px-3 pb-2">Recent chats</p>
+                <ul className="space-y-0.5" aria-label="Recent chats">
+                  {chats.slice(0, RECENT_CHATS).map(c => (
+                    <li key={c.session_id}>
+                      <NavLink
+                        to={`/app/chat/${encodeURIComponent(c.session_id)}`} title={c.title}
+                        className={({ isActive }) => `flex h-9 items-center gap-2 rounded-lg px-3 text-[13px] transition-colors duration-150 ${
+                          isActive ? 'bg-surface-muted font-semibold text-ink' : 'text-muted hover:bg-surface-muted/60 hover:text-ink'}`}
+                      >
+                        {c.pinned && <Pin className="size-3 shrink-0 text-accent" aria-label="Pinned" />}
+                        <span className="min-w-0 flex-1 truncate">{c.title}</span>
+                      </NavLink>
+                    </li>
+                  ))}
+                </ul>
+                {chats.length > RECENT_CHATS && (
+                  <Link to="/app/history" className="mt-1 block px-3 py-1.5 text-[12.5px] font-medium text-accent-ink hover:underline">
+                    All {chats.length} chats →
+                  </Link>
+                )}
+              </div>
+            )}
           </nav>
 
           {/* Account */}
@@ -196,7 +253,7 @@ export function AppShell() {
               <Logo />
             </div>
           )}
-          <Outlet context={{ refreshSaved, savedIds, openMobileNav: () => setMobileOpen(true) } satisfies ShellContext} />
+          <Outlet context={{ refreshSaved, savedIds, setSaved, returning: !!hadChats, openMobileNav: () => setMobileOpen(true) } satisfies ShellContext} />
         </main>
       </div>
     </MotionConfig>

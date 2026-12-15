@@ -5,13 +5,19 @@ const ASIN = /^B0[A-Z0-9]{8}$/
 
 export type ShopLink = { label: string; url: string; exact: boolean }
 
+/** What to type into a store's search box for this product. Catalog titles run long and many start with a brand and a
+ *  comma ("Hasbro Gaming, Connect 4 …"), so cutting at the first comma left only the brand. Take comma-separated parts
+ *  until there is enough to find the product (about 30 characters), then cut at a word under 80. */
+export function searchTerm(name: string): string {
+  const parts = name.split(',').map(p => p.trim()).filter(Boolean)
+  let term = parts[0] ?? name.trim()
+  for (let i = 1; i < parts.length && term.length < 30; i++) term += ' ' + parts[i]
+  return term.length > 80 ? term.slice(0, 80).replace(/\s+\S*$/, '') : term
+}
+
 /** Where to buy a product. Exact listing when we have the Amazon ID; otherwise store searches for its name. */
 export function shopLinks(name: string, itemId?: string): ShopLink[] {
-  // Catalog titles run long ("LEGO … 31058, 3 in 1 Model, … Gifts for 7-12"): search by the part before the
-  // first comma, cut at a word, which is what a store's search matches best.
-  const head = name.split(',')[0].trim()
-  const short = head.length > 80 ? head.slice(0, 80).replace(/\s+\S*$/, '') : head
-  const q = encodeURIComponent(short)
+  const q = encodeURIComponent(searchTerm(name))
   if (itemId && ASIN.test(itemId)) {
     return [
       { label: 'Amazon listing', url: `https://www.amazon.com/dp/${itemId}`, exact: true },

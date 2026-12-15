@@ -16,12 +16,12 @@ import { btnPrimary } from '../landing/ui'
 import { toast, toastError } from './toast'
 
 /** Save or unsave, then tell the user how it went (Undo on remove). */
-function toggleSave(userId: string, item: Item, refresh: () => void) {
+function toggleSave(userId: string, item: Item, setSaved: (itemId: string, saved: boolean) => void) {
   toggleSavedItem(userId, item.item_id)
     .then(r => {
-      refresh()
+      setSaved(item.item_id, r.is_saved)
       if (r.is_saved) toast('Saved')
-      else toast('Removed from saved', { action: { label: 'Undo', run: () => toggleSave(userId, item, refresh) } })
+      else toast('Removed from saved', { action: { label: 'Undo', run: () => toggleSave(userId, item, setSaved) } })
     })
     .catch(() => toastError('Could not update your saved items. Try again.'))
 }
@@ -34,17 +34,21 @@ export function ChatPage() {
   const shell = useShell()
   const navigate = useNavigate()
   const location = useLocation()
-  const prompt = (location.state as { prompt?: string } | null)?.prompt
+  const handoff = location.state as { prompt?: string; aboutItemId?: string } | null
+  const prompt = handoff?.prompt
   if (!user) return null
   return (
     <Dashboard
       user={user}
       sessionId={sessionId}
       initialPrompt={prompt}
+      initialAboutItemId={handoff?.aboutItemId}
+      returning={shell.returning}
       onClearInitialPrompt={() => navigate(location.pathname, { replace: true, state: null })}
       onSessionCreated={id => navigate(`/app/chat/${id}`, { replace: true })}
       onNewChat={() => navigate('/app/chat')}
-      onSavedChanged={shell.refreshSaved}
+      savedItemIds={shell.savedIds}
+      onSavedChange={shell.setSaved}
       onOpenItemDetail={item => navigate(itemPath(item))}
       onOpenMobileNav={shell.openMobileNav}
     />
@@ -60,7 +64,7 @@ export function DiscoverPage() {
     <CatalogExplorer
       onOpenItemDetail={item => navigate(itemPath(item))}
       savedIds={shell.savedIds}
-      onToggleSave={item => toggleSave(user.user_id, item, shell.refreshSaved)}
+      onToggleSave={item => toggleSave(user.user_id, item, shell.setSaved)}
     />
   )
 }
@@ -77,11 +81,11 @@ export function ItemPage() {
     <ItemDetail
       itemId={itemId}
       isSaved={shell.savedIds.has(itemId)}
-      onToggleSave={item => toggleSave(user.user_id, item, shell.refreshSaved)}
+      onToggleSave={item => toggleSave(user.user_id, item, shell.setSaved)}
       onFeedback={(id, type) => { submitFeedback({ user_id: user.user_id, item_id: id, feedback_type: type })
         .then(() => toast(type === 'like' ? 'Got it. More picks like this.' : 'Got it. Fewer picks like this.'))
         .catch(() => toastError('Could not record that. Try again.')) }}
-      onAskChat={query => navigate('/app/chat', { state: { prompt: query } })}
+      onAskChat={(query, id) => navigate('/app/chat', { state: { prompt: query, aboutItemId: id } })}
     />
   )
 }

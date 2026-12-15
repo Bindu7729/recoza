@@ -5,7 +5,8 @@ import { Bookmark, Star, X } from 'lucide-react'
 import type { Item } from '../../types'
 import { ProductImage } from '../../landing/kit'
 import { ProductPlaceholder } from '../ProductPlaceholder'
-import { priceText, specList } from './ProductCard'
+import { specList } from './ProductCard'
+import { priceText, ratingText } from '../itemFormat'
 
 // Curated items carry specs as one ' | '-separated string; sort each part into a row by what it mentions.
 const SPEC_ROWS: [string, RegExp][] = [
@@ -50,10 +51,12 @@ export function CompareView({ items, savedIds, onSave, onOpen, onRemove }: {
 
   const rows: Row[] = [
     { label: 'Price', cells: items.map(it => priceText(it) ?? dash),
-      best: bestIndex(items.map(it => it.price), 'low'), bestLabel: 'Lowest price' },
+      // Compared in one currency: a $20 toy is not "cheaper" than a ₹1,500 one just because 20 < 1500.
+      best: bestIndex(items.map(it => it.price_usd ?? null), 'low'), bestLabel: 'Lowest price' },
     { label: 'Rating', cells: items.map(it => it.average_rating
-        ? <span className="inline-flex items-center gap-1"><Star className="size-3.5 fill-gold text-gold" aria-hidden />{it.average_rating}</span> : dash),
-      best: bestIndex(items.map(it => it.average_rating), 'high'), bestLabel: 'Highest rated' },
+        ? <span className="inline-flex items-center gap-1"><Star className="size-3.5 fill-gold text-gold" aria-hidden />{ratingText(it)}</span> : dash),
+      // Movies are scored out of 10, toys out of 5: compare on the common 5-point scale.
+      best: bestIndex(items.map(it => it.rating_5 ?? it.average_rating), 'high'), bestLabel: 'Highest rated' },
     { label: 'Reviews', cells: items.map(it => it.rating_number ? it.rating_number.toLocaleString() : dash),
       best: bestIndex(items.map(it => it.rating_number), 'high'), bestLabel: 'Most reviewed' },
     ...specRows.map(k => k === 'Weight'
@@ -66,7 +69,7 @@ export function CompareView({ items, savedIds, onSave, onOpen, onRemove }: {
 
   return (
     <div className="space-y-8">
-      <ul className={`grid gap-4 ${items.length === 3 ? 'md:grid-cols-3' : 'sm:grid-cols-2'}`}>
+      <ul className={`grid grid-cols-1 gap-4 ${items.length === 3 ? 'md:grid-cols-3' : 'sm:grid-cols-2'}`}>
         {items.map((it, i) => {
           const saved = savedIds.has(it.item_id)
           return (
@@ -81,7 +84,7 @@ export function CompareView({ items, savedIds, onSave, onOpen, onRemove }: {
                 </button>
               </div>
               <button type="button" onClick={() => onOpen(it)} aria-label={`Open ${it.title}`}
-                className="mb-4 grid h-36 cursor-pointer place-items-center overflow-hidden rounded-lg border border-line bg-card-2">
+                className="mb-4 flex h-36 cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-line bg-card-2">
                 <ProductImage src={it.image_url} alt="" className="h-full w-full object-contain p-3" fallback={<ProductPlaceholder item={it} compact />} />
               </button>
               <h3 className="line-clamp-2 text-[16px] font-semibold leading-snug">{it.title}</h3>

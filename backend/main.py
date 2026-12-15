@@ -239,6 +239,14 @@ class ChatRequest(BaseModel):
     session_id: Optional[str] = "default"
     # Landing-page widgets only need the products: skip the LLM (and web search) to save quota and time.
     skip_llm: bool = False
+    # The landing page's anonymous demo: answered as a guest even when the browser carries a signed-in session
+    # cookie, so a visitor's demo questions never land in (or read from) the signed-in user's history and settings.
+    demo: bool = False
+    # "Ask about it in chat" on a product page: answer about this exact catalog item, not a new search for its title.
+    about_item_id: Optional[str] = None
+    # How many products this one reply should list (1-6). The landing widgets render three rows and ask for three,
+    # so the reply's own "N picks" text matches what is on screen. Saved settings are the default when absent.
+    count: Optional[int] = None
     # Message ids the browser uses for this exchange, so the server's own save of the turn and the browser's save
     # of the same turn are one message, not two. `replaces`: ids of the exchange a Retry supersedes.
     user_message_id: Optional[str] = None
@@ -319,6 +327,11 @@ def get_stats():
 def get_categories(_: str = Depends(require_user)):
     return {"categories": graph_engine.get_categories()}
 
+@app.get("/api/communities")
+def get_communities(_: str = Depends(require_user)):
+    """Groups of products people buy together that are big enough to browse (Discover's group filter)."""
+    return {"communities": graph_engine.list_communities(min_size=20)}
+
 @app.get("/api/catalog")
 def get_catalog(
     _: str = Depends(require_user),
@@ -385,10 +398,13 @@ def get_recommendations(req: RecommendRequest, user_id: str = Depends(require_us
 @app.post("/api/chat")
 def chat_with_assistant(req: ChatRequest, request: Request, token_uid: Optional[str] = Depends(token_user_id)):
     # Signed-in users, or the landing page's guest demo (guest ids only, rate-limited to protect the LLM quota).
+    if req.demo:
+        token_uid = None
+        req = req.model_copy(update={"user_id": "guest", "session_id": f"demo_{req.session_id or 'default'}"[:80]})
     if not token_uid and not limiter.hit(f"guest-chat:{client_ip(request)}", 15, 60):
         raise HTTPException(status_code=429, detail="The demo is busy. Please wait a minute, or sign in.")
     user_id, session_id, message = chat_inputs(req, token_uid)
-    response, kb_hits, rule_mode = run_pipeline(user_id, session_id, message)
+    response, kb_hits, rule_mode = run_pipeline(user_id, session_id, message, about_item_id=req.about_item_id, count=req.count)
     if req.skip_llm:
         return {**response, "needs_web": False}
     if response.get("needs_web"):
@@ -427,7 +443,9 @@ def record_turn(user_id: str, session_id: str, message: str, final: dict, user_i
     Message ids come from the browser when it sent them, so its later save of the same turn replaces these in place."""
     if not store.is_registered(user_id):
         return
-    mode = final.get("mode") or ("project" if final.get("project_question") else "catalog" if final.get("items") else "none")
+    # A greeting or "what are you looking for?" prompt is a chat turn, not a failed search: it must not count as "No match".
+    mode = final.get("mode") or ("project" if final.get("project_question") else "catalog" if final.get("items")
+                                 else "chat" if final.get("clarification_needed") else "none")
     now = time.time()
     store.add_search_event(user_id, {
         "query": message[:300], "mode": mode, "session_id": session_id, "timestamp": now,
@@ -517,11 +535,23 @@ def title_subject(message: str) -> str:
     return " ".join(words[-3:])
 
 
-def run_pipeline(user_id: str, session_id: str, message: str, refresh: bool = False):
+def run_pipeline(user_id: str, session_id: str, message: str, refresh: bool = False, about_item_id: Optional[str] = None,
+                 count: Optional[int] = None):
     """Runs retrieval/verification/ranking for one chat turn. Returns (response, kb_hits, rule_mode);
     rule_mode means the user chose rule-based replies, so the response is final without the LLM."""
     memory = memory_for(user_id)
     kb_hits = knowledge.search(message, k=3)
+
+    about = agent.describe_item(about_item_id, message, memory, session_id) if about_item_id and not refresh else None
+    if about is not None:
+        # A question about one product: no constraint parsing, relevance gate or web routing; the catalog item is the answer.
+        persist_memory(user_id)
+        about["title"] = about["items"][0]["title"].split(",")[0].strip()[:60]
+        rule_mode = (store.is_registered(user_id) and store.get_preferences(user_id).get("ai_mode") == "rule") or not assistant.enabled
+        if rule_mode:
+            about["sources"] = []
+            about["llm"] = {"used": False, "model": None, "mode": "rule"}
+        return about, [], rule_mode
 
     if not refresh and is_project_question(message, kb_hits):
         # Questions about Recoza itself: answer from the knowledge base, leave shopping constraints untouched.
@@ -536,6 +566,8 @@ def run_pipeline(user_id: str, session_id: str, message: str, refresh: bool = Fa
         kb_hits = knowledge.ranked_all(message, k=5)
     else:
         prefs = store.get_preferences(user_id) if store.is_registered(user_id) else None
+        if count:
+            prefs = {**(prefs or {}), "results_count": max(1, min(6, int(count)))}
         response = agent.process_message(message, memory, session_id=session_id, preferences=prefs, refresh=refresh)
         if response.get('items'):
             # Product replies cite the knowledge base only when the user also asked about how Recoza works.
@@ -562,9 +594,15 @@ def run_pipeline(user_id: str, session_id: str, message: str, refresh: bool = Fa
             not response.get("follow_up") and web_search.needs_web(message, response.get("items") or [], constraints):
         prefs = store.get_preferences(user_id) if store.is_registered(user_id) else {}
         allowed = assistant.enabled and prefs.get("web_search", True)
+        if allowed:
+            why = " Searching the web instead."
+        elif not assistant.enabled:
+            # Not the user's choice: the server has no GROQ_API_KEY, so no web search exists to switch on.
+            why = " Web search isn't available because this server has no GROQ_API_KEY set."
+        else:
+            why = " Web search is turned off in Settings, so I can't look it up."
         return {
-            "reply": CATALOG_SCOPE + (" Searching the web instead." if allowed else
-                                      " Web search is turned off in Settings, so I can't look it up."),
+            "reply": CATALOG_SCOPE + why,
             "items": [], "needs_web": allowed, "title": response["title"],
             "suggested_replies": ["Recommend a STEM kit under $50", "Laptop for programming under ₹70,000"],
             "llm": {"used": False, "model": None, "mode": "rule"},
@@ -587,7 +625,7 @@ def chat_stream(req: ChatRequest, token_uid: str = Depends(require_user)):
     """Server-sent events: 'meta' (products, constraints, sources) first, then 'delta' text chunks while
     the LLM writes, an optional 'off_topic', and 'done' with the final cleaned reply."""
     user_id, session_id, message = chat_inputs(req, token_uid)
-    response, kb_hits, rule_mode = run_pipeline(user_id, session_id, message)
+    response, kb_hits, rule_mode = run_pipeline(user_id, session_id, message, about_item_id=req.about_item_id, count=req.count)
     ids = turn_ids(req)
 
     def events():
@@ -859,6 +897,7 @@ def get_current_user(user_id: str = Depends(require_user)):
             "type": store.account_type(user_id),
             "active_sessions": store.count_sessions(user_id),
             "llm_available": config.GROQ_ENABLED,
+            "web_search_available": config.GROQ_ENABLED,  # web search runs on the same Groq key
             "supabase_admin_delete": bool(config.SUPABASE_SERVICE_ROLE_KEY),
         },
     }
@@ -913,7 +952,9 @@ def reset_password(req: ResetPasswordRequest, request: Request, response: Respon
 @app.get("/api/auth/config")
 def auth_config():
     """Public: tells the login page which sign-in options exist."""
-    return {"supabase": config.SUPABASE_ENABLED, "demo_accounts": config.DEMO_ACCOUNTS_ENABLED}
+    return {"supabase": config.SUPABASE_ENABLED, "demo_accounts": config.DEMO_ACCOUNTS_ENABLED,
+            # Forgot-password emails go through Supabase; without it /api/auth/forgot-password answers 501.
+            "password_reset": config.SUPABASE_ENABLED}
 
 # ----------------- PREFERENCES & ONBOARDING ENDPOINTS -----------------
 
@@ -954,15 +995,20 @@ def get_user_preferences(user_id: str = Depends(require_user)):
 def save_user_preferences(req: PreferencesUpdateRequest, user_id: str = Depends(require_user)):
     try:
         clean = sanitize_preferences(req.preferences)
-        before = set(store.get_preferences(user_id).get("interests", []))
         updated_user = store.save_preferences(user_id, clean)
         updated_user["preferences"] = store.get_preferences(user_id)
         memory = auth_store.get_or_create_memory(user_id)
 
-        # Seed memory with community affinity, only for interests added just now (not on every save).
-        for interest in clean.get("interests", []):
-            if interest not in before and (seed := interest_seed_item(interest)):
-                memory.add_interaction(seed["parent_asin"], seed.get("title", ""))
+        # Chosen interests steer ranking for a new user through interest seeds. They are kept apart from
+        # memory.history: picking an interest is not an interaction, so it must not show up in Insights,
+        # "in your history" explanations or the seen-items penalty. Seeds follow the current list of interests.
+        if "interests" in clean:
+            seeds = []
+            for interest in clean["interests"]:
+                seed = interest_seed_item(interest)
+                if seed:
+                    seeds.append({"item_id": seed["parent_asin"], "interest": interest})
+            memory.set_interest_seeds(seeds)
         persist_memory(user_id)
 
         return {
@@ -1167,7 +1213,7 @@ def get_insights(user_id: str = Depends(require_user)):
             "liked": it in memory.liked_items, "disliked": it in memory.disliked_items,
             "community_id": cid, "community": graph_engine.get_community_name(cid),
         })
-    affinity = memory.get_community_affinity(graph_engine.item_to_comm)
+    affinity = memory.get_community_affinity(graph_engine.item_to_comm, include_seeds=False)  # real activity only
     feedback = store.get_user_feedback(user_id)
     search_log = store.get_search_log(user_id)
     return {
@@ -1189,9 +1235,10 @@ def get_insights(user_id: str = Depends(require_user)):
         "recent_queries": [q["query"] for q in memory.conversational_queries[-8:]][::-1],
         "activity": {
             "total": len(search_log),
-            "by_mode": {m: sum(1 for e in search_log if e.get("mode") == m) for m in ("catalog", "web", "project", "none")},
+            "by_mode": {m: sum(1 for e in search_log if e.get("mode") == m) for m in ("catalog", "web", "project", "chat", "none")},
             "recent": search_log[-15:][::-1],
         },
+        "interests": prefs.get("interests", []),  # declared in Settings; steers ranking but is not activity
         "generated_at": time.time(),
     }
 

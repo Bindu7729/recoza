@@ -192,7 +192,7 @@ export function AuthPage({ onAuthSuccess, initialMode = 'login', onModeChange }:
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const [config, setConfig] = useState({ supabase: false, demo_accounts: false })
+  const [config, setConfig] = useState({ supabase: false, demo_accounts: false, password_reset: false })
   useEffect(() => { fetchAuthConfig().then(setConfig) }, [])
 
   const register = mode === 'register'
@@ -293,7 +293,7 @@ export function AuthPage({ onAuthSuccess, initialMode = 'login', onModeChange }:
           autoComplete={register ? 'new-password' : 'current-password'}
           value={password} onChange={edit('password', setPassword)} error={errors.password}
           hint={register ? <StrengthMeter password={password} /> : undefined}
-          aside={!register && (
+          aside={!register && config.password_reset && (
             <Link to="/forgot-password" state={{ email }} className="text-[13px] font-semibold text-accent-ink hover:underline">
               Forgot password?
             </Link>

@@ -40,6 +40,13 @@
 
 ---
 
+## ⚠️ Known data limits
+
+- **Images and descriptions:** `toys_metadata.json` has no image or description fields, so 295 of 2,426 items (268 toys, all 27 curated items) show a "No photo" placeholder, and toy pages show no description. Recoza no longer guesses Amazon image URLs, because those returned blank or unrelated pictures. To fill them in, add `image` and `description` to an item's metadata from a source you are licensed to use (for example the Amazon Reviews 2023 item metadata, matched by ASIN); the UI shows them as soon as they exist.
+- **Prices:** 855 toys have no listed price, so a budget cannot be checked for them; they are not shown for budgeted searches.
+- **Currency:** toys are priced in USD, the curated laptops, cameras and audio in INR. Budgets and sorting convert at `USD_INR_RATE` (default 83).
+- **Ratings:** toys use a 5-point scale and movies the IMDb 10-point scale; comparisons and the rating filter use the 5-point equivalent.
+
 ## 🛠️ Technology Stack
 
 - **Frontend**: React 19, TypeScript, Vite, Tailwind CSS, Lucide React
