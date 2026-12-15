@@ -1022,12 +1022,10 @@ def save_chat_session(req: SaveSessionRequest, user_id: str = Depends(require_us
         session = store.merge_chat_messages(user_id, req.session_id or f"sess_{int(time.time() * 1000)}", req.title,
                                             req.messages, remove_ids=remove)
         return {"success": True, "session": session}
-    session = store.save_chat_session(
-        user_id=user_id,
-        session_id=req.session_id,
-        title=req.title,
-        messages=req.messages
-    )
+    # No merge flag = an older browser build (a tab left open from before the update). Its list can be stale, so it
+    # may add and update messages but never deletes the ones it doesn't know about.
+    session = store.save_chat_session_legacy(user_id, req.session_id or f"sess_{int(time.time() * 1000)}",
+                                             req.title, req.messages)
     return {"success": True, "session": session}
 
 class UpdateSessionRequest(BaseModel):

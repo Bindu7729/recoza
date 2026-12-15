@@ -549,6 +549,50 @@ class PersistentStore:
         self._save()
         return session
 
+    LEGACY_MATCH_WINDOW_MS = 120_000
+
+    @staticmethod
+    def _same_turn_message(x: Dict[str, Any], m: Dict[str, Any]) -> bool:
+        """True when m is an old build's own copy of the stored message x: same sender, same text, same products
+        (a templated reply such as "Here are 4 picks" can repeat with different products), sent within two minutes."""
+        if x.get("sender") != m.get("sender") or x.get("text") != m.get("text"):
+            return False
+        def products(msg):
+            return [i.get("item_id") for i in (msg.get("items") or []) if isinstance(i, dict)]
+        if products(x) != products(m):
+            return False
+        xts, ts = x.get("timestamp"), m.get("timestamp")
+        if isinstance(ts, (int, float)) and isinstance(xts, (int, float)) and abs(ts - xts) > PersistentStore.LEGACY_MATCH_WINDOW_MS:
+            return False
+        return True
+
+    @_locked
+    def save_chat_session_legacy(self, user_id: str, session_id: str, title: str,
+                                 messages: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """The save an older browser build makes: it sends its whole list and expects it to replace the chat.
+        That would erase every turn another tab or the server saved after the old tab last loaded, so this
+        never deletes. It merges by id, and a message that is only the old tab's own copy of a turn the server
+        already stored (same sender and text, within two minutes: the old build gave it a different id) is folded
+        into that stored message instead of being added a second time. Deleting a retried exchange needs
+        merge/remove_ids, which only the current build sends."""
+        session = next((s for s in self.data["chat_sessions"].get(user_id, []) if s["session_id"] == session_id), None)
+        incoming = [dict(m) for m in messages]
+        if session is not None:
+            client_ids = {m.get("id") for m in incoming if m.get("id") is not None}
+            taken = set()
+            for m in incoming:
+                mid = m.get("id")
+                if mid is None or any(x.get("id") == mid for x in session["messages"]):
+                    continue
+                for x in session["messages"]:
+                    xid = x.get("id")
+                    if xid in client_ids or xid in taken or not self._same_turn_message(x, m):
+                        continue
+                    taken.add(xid)
+                    m["id"] = xid
+                    break
+        return self.merge_chat_messages(user_id, session_id, title, incoming)
+
     def append_chat_turn(self, user_id: str, session_id: str, title: str, user_msg: Dict[str, Any], assistant_msg: Dict[str, Any],
                          replaces=()) -> None:
         """Server-side save of one exchange, so history survives even if the browser closes mid-reply.

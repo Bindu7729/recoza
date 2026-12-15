@@ -195,6 +195,36 @@ export const Dashboard: React.FC<DashboardProps> = ({
   }
 
 
+  // A tab left in the background can fall behind: another tab (or the server) may have saved newer turns to this chat.
+  // When the tab is shown again, pull those in so what's on screen matches History. It never replaces anything while
+  // a reply is streaming, or while this tab holds messages the server hasn't stored yet (the next save merges those).
+  const busyRef = useRef(false)
+  busyRef.current = loading
+  const messagesRef = useRef(messages)
+  messagesRef.current = messages
+  useEffect(() => {
+    const refreshFromServer = async () => {
+      const id = loadedSessionRef.current
+      if (document.visibilityState !== 'visible' || !id || busyRef.current) return
+      try {
+        const detail = await fetchChatSession(user.user_id, id)
+        if (busyRef.current || loadedSessionRef.current !== id) return
+        const server = detail.messages || []
+        const serverIds = new Set(server.map(m => m.id))
+        const local = messagesRef.current
+        if (local.some(m => !serverIds.has(m.id)) || server.length === local.length) return
+        setMessages(server)
+        if (detail.title) setSessionTitle(detail.title)
+      } catch { /* offline, or the chat was deleted in another tab: keep what is on screen */ }
+    }
+    document.addEventListener('visibilitychange', refreshFromServer)
+    window.addEventListener('focus', refreshFromServer)
+    return () => {
+      document.removeEventListener('visibilitychange', refreshFromServer)
+      window.removeEventListener('focus', refreshFromServer)
+    }
+  }, [user.user_id])
+
   /** `removeIds`: messages of a retried exchange to delete. The save never removes anything else. */
   const persistSession = (history: ChatMessage[], title: string, removeIds: string[] = []) => {
     const savedId = currentSessionId

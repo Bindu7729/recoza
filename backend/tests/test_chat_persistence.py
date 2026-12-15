@@ -181,11 +181,6 @@ class EndpointTest(unittest.TestCase):
         self.save([msg("u1", "user"), msg("b1", "assistant"), msg("b_refresh", "assistant", "updated", constraints={})], merge=True)
         self.assertEqual(ids(self.session()), ["u1", "b1", "b_refresh"])
 
-    def test_default_save_still_replaces_the_whole_chat(self):
-        self.save([msg("u1", "user"), msg("b1", "assistant"), msg("u2", "user"), msg("b2", "assistant")])
-        self.save([msg("u1", "user"), msg("b1", "assistant")])  # older browser build: no merge flag
-        self.assertEqual(ids(self.session()), ["u1", "b1"])
-
     def test_stream_endpoint_records_with_the_requests_ids(self):
         # rule mode (no LLM): the whole stream, including the server's save, runs without a network call
         req = main.ChatRequest(message="creative building toy for a 6 year old under 40 dollars",
@@ -198,6 +193,93 @@ class EndpointTest(unittest.TestCase):
             body = asyncio.run(read())
         self.assertIn("event: done", body)
         self.assertEqual(ids(self.session()), ["u_9", "b_9"])
+
+
+class StaleTabTest(unittest.TestCase):
+    """Tabs that are out of date: an older browser build (saves without `merge`, expecting a replace) and a
+    current-build tab that hasn't seen what another tab did."""
+
+    setUp = EndpointTest.setUp
+    tearDown = EndpointTest.tearDown
+    save = EndpointTest.save
+    session = EndpointTest.session
+
+    def turn(self, u, b, text="q", reply="a", ts=1000):
+        """A turn as the server stores it."""
+        self.store.append_chat_turn(self.uid, "s1", "T", msg(u, "user", text, timestamp=ts), msg(b, "assistant", reply, timestamp=ts),)
+
+    def legacy(self, messages):
+        return self.save(messages)  # no merge flag = an older build
+
+    def test_old_build_cannot_erase_turns_it_never_saw(self):
+        self.turn("u1", "b1", "first", "one")
+        self.turn("u2", "b2", "second", "two", ts=2000)  # saved by another tab after the old tab loaded
+        self.legacy([msg("u1", "user", "first"), msg("b1", "assistant", "one"),
+                     msg("x3", "user", "third", timestamp=3000), msg("x4", "assistant", "three", timestamp=3000)])
+        self.assertEqual(ids(self.session()), ["u1", "b1", "u2", "b2", "x3", "x4"])
+
+    def test_old_build_resave_of_a_server_saved_turn_is_not_duplicated(self):
+        self.turn("u_srv", "b_srv", "lego", "picks", ts=5000)
+        self.legacy([msg("u_cli", "user", "lego", timestamp=5100), msg("b_cli", "assistant", "picks", timestamp=5100)])
+        self.assertEqual(ids(self.session()), ["u_srv", "b_srv"])
+        # and again on the next autosave: still two messages
+        self.legacy([msg("u_cli", "user", "lego", timestamp=5100), msg("b_cli", "assistant", "picks", timestamp=5100)])
+        self.assertEqual(ids(self.session()), ["u_srv", "b_srv"])
+
+    def test_old_build_keeps_welcome_first_and_creates_new_chats(self):
+        self.legacy([msg("welcome", "assistant", "hi"), msg("u1", "user", "q")])
+        self.turn("u2", "b2", "later", "something else", ts=9000)
+        self.legacy([msg("welcome", "assistant", "hi"), msg("u1", "user", "q"), msg("b1", "assistant", "a")])
+        self.assertEqual(ids(self.session())[0], "welcome")
+        self.assertEqual(set(ids(self.session())), {"welcome", "u1", "b1", "u2", "b2"})
+
+    def test_identical_text_far_apart_is_a_different_turn(self):
+        self.turn("u1", "b1", "Show cheaper options", "cheaper", ts=1000)
+        ten_minutes = 10 * 60 * 1000
+        self.legacy([msg("c9", "user", "Show cheaper options", timestamp=1000 + ten_minutes)])
+        self.assertEqual(ids(self.session()), ["u1", "b1", "c9"])
+
+    def test_same_reply_text_with_different_products_is_not_folded(self):
+        self.store.append_chat_turn(self.uid, "s1", "T", msg("u1", "user", "x", timestamp=1000),
+                                    msg("b1", "assistant", "Here are 4 picks:", timestamp=1000, items=[{"item_id": "A"}]))
+        self.legacy([msg("c1", "assistant", "Here are 4 picks:", timestamp=1000, items=[{"item_id": "B"}])])
+        self.assertEqual(sorted(ids(self.session())), ["b1", "c1", "u1"])
+
+    def test_one_stored_message_is_folded_into_at_most_one_old_build_message(self):
+        self.turn("u1", "b1", "same", "same", ts=1000)
+        self.legacy([msg("c1", "user", "same", timestamp=1000), msg("c2", "user", "same", timestamp=1001)])
+        self.assertEqual(sorted(i for i in ids(self.session()) if i != "b1"), ["c2", "u1"])
+
+    def test_old_build_retry_keeps_the_old_exchange_rather_than_deleting_blindly(self):
+        # An old build cannot say which messages it dropped on purpose, so nothing is deleted. Worst case a retried
+        # question shows twice in History; the answer is never lost.
+        self.turn("u1", "b1", "lego", "one", ts=1000)
+        self.legacy([msg("c2", "user", "lego", timestamp=900000), msg("c3", "assistant", "two", timestamp=900000)])
+        self.assertTrue({"u1", "b1", "c2", "c3"} <= set(ids(self.session())))
+
+    def test_two_current_tabs_interleaving_keep_every_turn(self):
+        a = [msg("welcome", "assistant")]
+        self.save(a, merge=True)
+        self.turn("uB1", "bB1", "from tab B", ts=2000)
+        a += [msg("uA1", "user", "from tab A", timestamp=3000), msg("bA1", "assistant", "a", timestamp=3000)]
+        self.save(a, merge=True)  # tab A never saw tab B's turn
+        self.turn("uB2", "bB2", "B again", ts=4000)
+        a += [msg("uA2", "user", "A again", timestamp=5000), msg("bA2", "assistant", "a2", timestamp=5000)]
+        self.save(a, merge=True)
+        self.assertEqual(set(ids(self.session())), {"welcome", "uB1", "bB1", "uA1", "bA1", "uB2", "bB2", "uA2", "bA2"})
+        self.assertEqual(len(ids(self.session())), 9)
+
+    def test_stale_current_tab_retry_of_an_already_replaced_turn(self):
+        self.turn("u1", "b1", "lego", "one", ts=1000)
+        self.save([msg("u2", "user", "lego"), msg("b2", "assistant", "two")], merge=True, remove_ids=["u1", "b1"])  # tab B retried
+        self.save([msg("u3", "user", "lego"), msg("b3", "assistant", "three")], merge=True, remove_ids=["u1", "b1"])  # stale tab A, same retry
+        self.assertEqual(ids(self.session()), ["u2", "b2", "u3", "b3"])  # nothing erroring, nothing lost
+
+    def test_stale_tab_cannot_bring_back_a_message_removed_by_retry(self):
+        self.turn("u1", "b1", "lego", "one", ts=1000)
+        self.save([msg("u2", "user", "lego"), msg("b2", "assistant", "two")], merge=True, remove_ids=["u1", "b1"])
+        self.save([msg("u1", "user", "lego"), msg("b1", "assistant", "one")], merge=True, remove_ids=["u1", "b1"])
+        self.assertNotIn("u1", ids(self.session()))
 
 
 if __name__ == "__main__":
